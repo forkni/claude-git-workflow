@@ -28,6 +28,7 @@
 #   cgw_is_local_file()     - Return 0 if path matches any local-only entry (reads CGW_LOCAL_FILES)
 #   cgw_filter_local_files() - Filter stdin/args paths; echoes matches; returns 0 if any match
 #   cgw_classify_conflicts() - Parse git status into 8 conflict-category arrays; sets CGW_CONFLICT_TOTAL [_lib_conflict.sh]
+#   cgw_stopped_on_conflicts()  - 0 if the last merge/pick/pop stopped on conflicts, 1 if git refused [_lib_conflict.sh]
 #   cgw_resolve_safe_conflicts() - Auto-resolve DU/DD, emit halt messages; sets CGW_CONFLICT_STATE [_lib_conflict.sh]
 #   cgw_print_conflict_summary() - Print categorised file list from last cgw_classify_conflicts call [_lib_conflict.sh]
 #   cgw_confirm()               - Unified confirmation prompt; handles NI mode, literal tokens, defaults
@@ -1041,10 +1042,11 @@ cgw_confirm() {
 
   # Interactive prompt. EOF with no answer (stdin closed while prompts were forced with
   # CGW_NON_INTERACTIVE=0) is a "no" that says so, never a silent deny or a silent default.
+  # read -p prints no prompt when stdin is not a terminal, so the warning names it.
   local response=""
   if [[ -n "${literal_token}" ]]; then
     if ! read -r -p "${prompt} " response && [[ -z "${response}" ]]; then
-      echo "[WARN] no answer on stdin (not a terminal) -- treated as no" >&2
+      echo "[WARN] no answer on stdin (not a terminal) -- treated as no (${prompt})" >&2
       return 1
     fi
     [[ "${response}" == "${literal_token}" ]] && return 0 || return 1
@@ -1056,7 +1058,7 @@ cgw_confirm() {
       *) hint="" ;;
     esac
     if ! read -r -p "${prompt} (yes/no)${hint}: " response && [[ -z "${response}" ]]; then
-      echo "[WARN] no answer on stdin (not a terminal) -- treated as no" >&2
+      echo "[WARN] no answer on stdin (not a terminal) -- treated as no (${prompt})" >&2
       return 1
     fi
     if [[ -z "${response}" ]]; then

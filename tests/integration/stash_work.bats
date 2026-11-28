@@ -137,3 +137,93 @@ teardown() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"No stashes"* ]] || [[ "${output}" == *"no stash"* ]]
 }
+
+# ── pop refused without conflicts ────────────────────────────────────────────
+# git refuses to pop over a local change to the same file: nothing is applied
+# and the stash is the only copy of the work, so "git stash drop" advice loses it.
+
+@test "pop refused by a local change keeps the stash and never advises drop" {
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -m "precious"
+  echo "conflicting local edit" >> "${TEST_REPO_DIR}/README.md"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not applied"* ]]
+  [[ "${output}" != *"git stash drop"* ]]
+  [[ "${output}" != *"conflicts may need"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | grep -c precious)" -eq 1 ]
+}
+
+@test "pop with real conflicts still advises resolve then drop" {
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -m "precious"
+  echo "committed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" commit --quiet -am "docs: committed edit"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"git stash drop"* ]]
+}
+
+# A staged-new file deleted in the work tree shows as "AD": not a conflict. A pop refused
+# beside it must still be reported as refused, never with "git stash drop" advice.
+@test "pop refused beside an added-then-deleted file never advises drop" {
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -m "precious"
+  echo "new" > "${TEST_REPO_DIR}/added.txt"
+  git -C "${TEST_REPO_DIR}" add added.txt
+  rm "${TEST_REPO_DIR}/added.txt"
+  echo "conflicting local edit" >> "${TEST_REPO_DIR}/README.md"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"git stash drop"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | grep -c precious)" -eq 1 ]
+}
+
+# A -u stash whose untracked file already exists: git applies the tracked changes, then
+# fails on the untracked file. Part of the stash is applied -- never "not applied".
+@test "pop that stops part-way is reported as partly applied, not refused" {
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  echo "stashed untracked" > "${TEST_REPO_DIR}/extra.txt"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -u -m "precious"
+  echo "other untracked" > "${TEST_REPO_DIR}/extra.txt"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"stopped part-way"* ]]
+  [[ "${output}" != *"was not applied"* ]]
+  [[ "${output}" != *"git stash drop"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | grep -c precious)" -eq 1 ]
+}
+
+@test "pop refused after a finished rerere merge never advises drop" {
+  # A conflicted merge resolved and committed with rerere on leaves an empty
+  # MERGE_RR (git 2.50), and only a branch switch removes it. That leftover must
+  # not make a refused pop look like a conflict.
+  git -C "${TEST_REPO_DIR}" config rerere.enabled true
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b rr-side development
+  printf 'side\n' >"${TEST_REPO_DIR}/rr.txt"
+  git -C "${TEST_REPO_DIR}" add rr.txt
+  git -C "${TEST_REPO_DIR}" -c core.hooksPath=/dev/null commit --quiet -m "test: rr side"
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  printf 'dev\n' >"${TEST_REPO_DIR}/rr.txt"
+  git -C "${TEST_REPO_DIR}" add rr.txt
+  git -C "${TEST_REPO_DIR}" -c core.hooksPath=/dev/null commit --quiet -m "test: rr dev"
+  run git -C "${TEST_REPO_DIR}" merge rr-side
+  printf 'resolved\n' >"${TEST_REPO_DIR}/rr.txt"
+  git -C "${TEST_REPO_DIR}" add rr.txt
+  git -C "${TEST_REPO_DIR}" -c core.hooksPath=/dev/null commit --quiet --no-edit
+  [ -f "$(git -C "${TEST_REPO_DIR}" rev-parse --absolute-git-dir)/MERGE_RR" ]
+
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -m "precious"
+  echo "conflicting local edit" >> "${TEST_REPO_DIR}/README.md"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not applied"* ]]
+  [[ "${output}" != *"git stash drop"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | grep -c precious)" -eq 1 ]
+}

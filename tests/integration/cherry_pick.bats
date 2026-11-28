@@ -260,3 +260,34 @@ _commit_two_files_on_dev() {
   [[ "${msg}" != *"cherry picked from commit"* ]]
   [[ "${msg}" == *"only: pick_one.txt"* ]]
 }
+
+# ── git refuses the pick without conflicts (untracked file in the way) ──────
+
+_untracked_clash_on_main() {
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  echo "local untracked" > "${TEST_REPO_DIR}/DEV.md" # development's commit adds DEV.md
+}
+
+@test "full pick refused by an untracked file is reported as refused, not already applied" {
+  local sha
+  sha=$(git -C "${TEST_REPO_DIR}" rev-parse development)
+  _untracked_clash_on_main
+
+  run run_script cherry_pick_commits.sh --non-interactive --commit "${sha}" --source development --target main
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"CHERRY-PICK REFUSED"* ]]
+  [[ "${output}" != *"already applied"* ]]
+  [ "$(cat "${TEST_REPO_DIR}/DEV.md")" = "local untracked" ]
+}
+
+@test "partial pick refused by an untracked file is reported as refused, not conflicts" {
+  local sha
+  sha=$(git -C "${TEST_REPO_DIR}" rev-parse development)
+  _untracked_clash_on_main
+
+  run run_script cherry_pick_commits.sh --non-interactive --commit "${sha}" --only DEV.md --source development --target main
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"CHERRY-PICK REFUSED"* ]]
+  [[ "${output}" != *"hit conflicts"* ]]
+  [ "$(cat "${TEST_REPO_DIR}/DEV.md")" = "local untracked" ]
+}

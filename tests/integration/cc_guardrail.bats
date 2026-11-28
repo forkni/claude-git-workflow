@@ -778,3 +778,17 @@ JSON_EOF
   [ "${status}" -eq 0 ]
   jq -e '.hooks.PreToolUse[0].hooks[0].command | contains("cc-block-dangerous-git")' "${f}" >/dev/null
 }
+
+@test "mod active: a tracked install is kept, not retired (ADR-0009)" {
+  mkdir -p "${TEST_REPO_DIR}/.claude"
+  _run_configure "--non-interactive"
+  git -C "${TEST_REPO_DIR}" add -f -- .claude/settings.json .claude/hooks
+  git -C "${TEST_REPO_DIR}" -c core.hooksPath=/dev/null commit --quiet -m "chore: track .claude guardrail"
+
+  HOME="$(_mod_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"retiring the legacy"* ]]
+  [[ "${output}" == *"tracked in git"* ]]
+  [ -f "${TEST_REPO_DIR}/.claude/hooks/cc-block-dangerous-git.sh" ]
+  grep -q "cc-block-dangerous-git" "${TEST_REPO_DIR}/.claude/settings.json"
+}
