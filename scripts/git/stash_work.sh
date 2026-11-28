@@ -152,9 +152,15 @@ main() {
         err "Stash pop blocked by the index lock -- stash ${target} was not applied and is still saved"
         echo "  Retry once the other git process finishes: ./scripts/git/stash_work.sh pop ${target}"
         exit 1
-      else
+      elif cgw_classify_conflicts; then
         echo "[ERROR] Stash pop failed -- conflicts may need manual resolution" >&2
         echo "  Resolve conflicts, then: git stash drop ${target}"
+        exit 1
+      else
+        # No conflicted file: git refused before applying (a local change or an untracked
+        # file in the way). The stash is the only copy of the work: never suggest drop.
+        err "Stash pop refused by git -- stash ${target} was not applied and is still saved (see the error above)"
+        echo "  Commit or stash the local changes git names, then: ./scripts/git/stash_work.sh pop ${target}"
         exit 1
       fi
       ;;

@@ -137,3 +137,31 @@ teardown() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"No stashes"* ]] || [[ "${output}" == *"no stash"* ]]
 }
+
+# ── pop refused without conflicts ────────────────────────────────────────────
+# git refuses to pop over a local change to the same file: nothing is applied
+# and the stash is the only copy of the work, so "git stash drop" advice loses it.
+
+@test "pop refused by a local change keeps the stash and never advises drop" {
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -m "precious"
+  echo "conflicting local edit" >> "${TEST_REPO_DIR}/README.md"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not applied"* ]]
+  [[ "${output}" != *"git stash drop"* ]]
+  [[ "${output}" != *"conflicts may need"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | grep -c precious)" -eq 1 ]
+}
+
+@test "pop with real conflicts still advises resolve then drop" {
+  echo "stashed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" stash push --quiet -m "precious"
+  echo "committed edit" >> "${TEST_REPO_DIR}/README.md"
+  git -C "${TEST_REPO_DIR}" commit --quiet -am "docs: committed edit"
+
+  run run_script stash_work.sh pop
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"git stash drop"* ]]
+}

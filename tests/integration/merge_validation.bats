@@ -597,3 +597,24 @@ _seed_add_then_delete_local_file_on_source() {
   [[ "${output}" != *"Returning to: development"* ]]
 }
 
+
+# ── git refuses the merge without conflicts (e.g. a pre-merge-commit hook) ───
+# git commit does not run pre-merge-commit, so committing the merge here would
+# override the hook. The merge must be aborted and reported as refused.
+
+@test "a pre-merge-commit hook refusal aborts the merge and is not committed" {
+  printf '#!/bin/sh\necho "test pre-merge-commit refuses" >&2\nexit 1\n' > "${TEST_REPO_DIR}/.git/hooks/pre-merge-commit"
+  chmod +x "${TEST_REPO_DIR}/.git/hooks/pre-merge-commit"
+  local main_before
+  main_before=$(git -C "${TEST_REPO_DIR}" rev-parse main)
+
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  run _run_merge "--non-interactive"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"test pre-merge-commit refuses"* ]]
+  [[ "${output}" == *"MERGE REFUSED"* ]]
+  [[ "${output}" != *"conflicts detected"* ]]
+  [[ "${output}" != *"MERGE SUCCESSFUL"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" = "${main_before}" ]
+  ! git -C "${TEST_REPO_DIR}" rev-parse -q --verify MERGE_HEAD
+}

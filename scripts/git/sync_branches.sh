@@ -444,8 +444,11 @@ main() {
     echo "Restoring auto-stashed changes..." | tee -a "$logfile"
     if git stash pop >>"$logfile" 2>&1; then
       echo "  [OK] Auto-stashed changes restored" | tee -a "$logfile"
-    else
+    elif cgw_classify_conflicts; then
       echo "  [!] Auto-stashed changes restored with conflicts (stash retained)" | tee -a "$logfile" >&2
+    else
+      echo "  [!] Auto-stashed changes NOT restored: git refused the pop (stash retained, see log)" | tee -a "$logfile" >&2
+      echo "      Restore them with: git stash pop" | tee -a "$logfile" >&2
     fi
     _sync_tree_was_stashed=0
     echo "" | tee -a "$logfile"

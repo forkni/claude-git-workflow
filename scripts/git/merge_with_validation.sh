@@ -375,6 +375,21 @@ main() {
       err_tee "[FAIL] Merge not attempted: index.lock refused (see [cgw-lock] message above)"
       exit 1
     fi
+    if ! cgw_classify_conflicts; then
+      # git stopped with no conflicted file: a refusal (a pre-merge-commit hook, for
+      # example), not a conflict. Never commit it here: git commit does not run
+      # pre-merge-commit, so that would override the hook. Abort and stop.
+      log_section_end "GIT MERGE" "$logfile" "${merge_exit_code}"
+      echo "" | tee -a "$logfile"
+      err_tee "[FAIL] MERGE REFUSED: git stopped without conflicts (see the error above)"
+      if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 &&
+        ! git merge --abort >>"$logfile" 2>&1; then
+        err_tee "  [!] Could not abort the merge -- run: git merge --abort"
+        exit 1
+      fi
+      err_tee "  Nothing was merged; ${tgt_branch} is unchanged."
+      exit 1
+    fi
     echo "" | tee -a "$logfile"
     echo "[!] Merge conflicts detected - analyzing..." | tee -a "$logfile"
     log_section_end "GIT MERGE" "$logfile" "${merge_exit_code}"
