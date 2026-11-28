@@ -1027,20 +1027,30 @@ _guard_superseded() {
 #   every clone, so a retire must leave all of it alone (ADR-0009). An install
 #   exists only when the adapter or the CGW registration does (as for
 #   _retire_guardrail), so a tracked project-owned .cmd shim alone, or a tracked
-#   settings file with other hooks only, is not one.
+#   settings file with other hooks only, is not one. A .cmd that differs from the
+#   stock CGW runner is project-owned and never a part, so it does not keep an
+#   untracked install that is left over on one machine.
 _guard_tracked_install() {
-  local host="$1" hook_dst settings_json marker p rel found=1
+  local host="$1" hook_dst settings_json marker p rel found=1 hook_cmd cmd_stock=""
   hook_dst="$(_harness_spec "${host}" guardrail_dst:local)"
   settings_json="$(_harness_spec "${host}" settings_json:local)"
   marker="$(_guardrail_spec "${host}" marker)"
   local registered=1
   grep -qF -- "${marker}" "${settings_json}" 2>/dev/null && registered=0
   [[ -f "${hook_dst}" || ${registered} -eq 0 ]] || return 1
-  local -a parts=("${hook_dst}" "${hook_dst%.sh}.cmd" "$(dirname "${hook_dst}")/_guardrail_core.sh")
+  hook_cmd="${hook_dst%.sh}.cmd"
+  local hooks_src
+  hooks_src="$(_resolve_template_dir hooks 2>/dev/null)" && cmd_stock="${hooks_src}/$(basename "${hook_cmd}")"
+  local -a parts=("${hook_dst}" "$(dirname "${hook_dst}")/_guardrail_core.sh")
+  # Count the .cmd unless it is on disk and provably not the stock runner: with no
+  # stock copy to compare, the safe side of ADR-0009 is to count it.
+  if [[ ! -f "${hook_cmd}" || ! -f "${cmd_stock}" ]] || _same_as_stock "${hook_cmd}" "${cmd_stock}"; then
+    parts+=("${hook_cmd}")
+  fi
   [[ ${registered} -eq 0 ]] && parts+=("${settings_json}")
   for p in "${parts[@]}"; do
     rel="${p#"${PROJECT_ROOT}"/}"
-    if git -C "${PROJECT_ROOT}" ls-files --error-unmatch -- "${rel}" >/dev/null 2>&1; then
+    if _is_git_tracked "${p}"; then
       printf '%s\n' "${rel}"
       found=0
     fi
@@ -1116,14 +1126,28 @@ PYEOF
   return 1
 }
 
+# _same_as_stock <file> <stock_file>
+#   True when <file> matches the CGW template copy, line endings ignored.
+_same_as_stock() {
+  [[ -f "$1" && -n "${2:-}" && -f "${2:-}" ]] &&
+    diff -q --strip-trailing-cr "$1" "$2" >/dev/null 2>&1
+}
+
+# _is_git_tracked <path>
+#   True when git tracks <path> (staged counts) under PROJECT_ROOT.
+_is_git_tracked() {
+  git -C "${PROJECT_ROOT}" ls-files --error-unmatch -- "${1#"${PROJECT_ROOT}"/}" >/dev/null 2>&1
+}
+
 # _remove_if_stock <installed_file> <stock_file>
 #   Delete <installed_file> only when it matches the CGW template copy (line
 #   endings ignored); a customised or unverifiable copy is kept with a warning.
+#   A retire never changes a file that git tracks (ADR-0009): it is left alone, quietly.
 _remove_if_stock() {
   local installed="$1" stock="${2:-}"
   [[ -f "${installed}" ]] || return 0
-  if [[ -n "${stock}" && -f "${stock}" ]] &&
-    diff -q --strip-trailing-cr "${installed}" "${stock}" >/dev/null 2>&1; then
+  _is_git_tracked "${installed}" && return 0
+  if _same_as_stock "${installed}" "${stock}"; then
     rm -f "${installed}"
     echo "  [OK] Removed legacy ${installed}"
   else

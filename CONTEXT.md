@@ -263,7 +263,7 @@ Both adapters currently accept both payload shapes; they differ only in which sh
 
 A project's **guardrail** install that a machine-wide guardrail on this machine replaces (the `git-guardrail` mod for Claude Code, the Python git guardrail for Antigravity). Superseded is a fact about one machine, never about the project.
 
-**Retire**: removing a superseded install from the project, so the machine runs one guardrail, not two. A retire never changes a file that git tracks: a tracked install belongs to every clone. When any part of an install (registration file, adapter, runner, core) is tracked, the whole install is kept and maintained as if nothing superseded it. A retire acts only on an install that is fully untracked.
+**Retire**: removing a superseded install from the project, so the machine runs one guardrail, not two. A retire never changes a file that git tracks: a tracked install belongs to every clone. When any part of an install (registration file, adapter, runner, core) is tracked, the whole install is kept and maintained as if nothing superseded it. A tracked runner that differs from the stock CGW runner is project-owned, not a part. A retire acts only on an install that is fully untracked, and never changes a tracked project-owned file next to it.
 
 *Avoid*: uninstall, remove (a retire is conditional and per machine)
 
