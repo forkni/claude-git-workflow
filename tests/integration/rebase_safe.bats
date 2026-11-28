@@ -299,3 +299,69 @@ _make_server_client() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Invalid --upstream ref"* ]]
 }
+
+# ── git refuses before replaying (e.g. a pre-rebase hook) ────────────────────
+# A refusal leaves no rebase in progress, so it must not be reported as conflicts
+# with "--continue" advice.
+
+_install_refusing_hook() {
+  printf '#!/bin/sh\necho "test hook refuses" >&2\nexit 1\n' > "${TEST_REPO_DIR}/.git/hooks/pre-rebase"
+  chmod +x "${TEST_REPO_DIR}/.git/hooks/pre-rebase"
+}
+
+@test "--onto: a pre-rebase hook refusal is reported as not started, not as conflicts" {
+  _commit_on main main-extra.txt
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  _install_refusing_hook
+  local head_before
+  head_before=$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)
+
+  run run_script rebase_safe.sh --onto main --non-interactive
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"test hook refuses"* ]]
+  [[ "${output}" == *"REBASE DID NOT START"* ]]
+  [[ "${output}" != *"HIT CONFLICTS"* ]]
+  [[ "${output}" != *"--continue"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)" = "${head_before}" ]
+}
+
+@test "--onto: a hook refusal restores the autostash" {
+  _commit_on main main-extra.txt
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  _install_refusing_hook
+  echo "dirty" >> "${TEST_REPO_DIR}/DEV.md"
+
+  run run_script rebase_safe.sh --onto main --autostash --non-interactive
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"REBASE DID NOT START"* ]]
+  grep -q "dirty" "${TEST_REPO_DIR}/DEV.md"
+  [ -z "$(git -C "${TEST_REPO_DIR}" stash list)" ]
+}
+
+@test "--squash-last: a pre-rebase hook refusal is reported as not started" {
+  _commit_on development extra.txt
+  _install_refusing_hook
+
+  GIT_SEQUENCE_EDITOR=true run run_script rebase_safe.sh --squash-last 2 --autosquash --non-interactive
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"REBASE DID NOT START"* ]]
+  [[ "${output}" != *"HIT CONFLICTS"* ]]
+}
+
+# ── a piped answer that runs out names the prompt it ran out on ──────────────
+
+@test "--onto: stdin EOF on the second prompt names that prompt" {
+  _add_remote
+  _commit_on main main-extra.txt
+  git -C "${TEST_REPO_DIR}" push --quiet origin main
+  git -C "${TEST_REPO_DIR}" push --quiet origin development
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+
+  _one_piped_yes() {
+    echo yes | CGW_NON_INTERACTIVE=0 run_script rebase_safe.sh --onto main
+  }
+  run _one_piped_yes
+  # "yes" answers "Rebase anyway?"; the confirm prompt after it gets EOF.
+  [[ "${output}" == *"no answer on stdin (not a terminal) -- treated as no (Rebase development onto main?)"* ]]
+  [[ "${output}" == *"Cancelled"* ]]
+}

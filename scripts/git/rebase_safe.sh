@@ -311,17 +311,43 @@ _handle_dirty_tree() {
 # ---------------------------------------------------------------------------
 _abort_on_lock_refusal() {
   err_tee "[FAIL] ${1} not attempted: index.lock refused (see [cgw-lock] message above)"
-  if [[ ${_rebase_stash_created} -eq 1 ]]; then
-    if git stash pop >>"$logfile" 2>&1; then
-      _rebase_stash_created=0
-      echo "  [OK] Stashed changes restored" | tee -a "$logfile"
-    else
-      _rebase_stash_created=0
-      err_tee "  [!] Your uncommitted changes are still stashed -- once the lock clears: git stash pop"
-    fi
-  fi
+  _give_back_stash "once the lock clears: "
   echo "Full log: $logfile"
   exit 1
+}
+
+# ---------------------------------------------------------------------------
+# _abort_if_rebase_not_started — shared exit for "git rebase failed but no rebase
+# is in progress": git refused before replaying any commit (a pre-rebase hook, for
+# example). That is not a conflict, so --continue advice would be wrong: say what
+# happened and give the auto-stash back.
+# Globals:   logfile, _rebase_stash_created (read/write)
+# Arguments: none
+# Returns:   0 when a rebase is in progress (conflicts); otherwise never (exits 1)
+# ---------------------------------------------------------------------------
+_abort_if_rebase_not_started() {
+  cgw_rebase_in_progress && return 0
+  echo "" | tee -a "$logfile"
+  err_tee "[FAIL] REBASE DID NOT START: git refused before replaying any commit (see the error above)"
+  echo "  No rebase is in progress and the branch is unchanged." | tee -a "$logfile"
+  _give_back_stash ""
+  echo "Full log: $logfile"
+  exit 1
+}
+
+# ---------------------------------------------------------------------------
+# _give_back_stash — pop the auto-stash this run made, if any.
+# Globals:   logfile, _rebase_stash_created (read/write)
+# Arguments: $1 hint placed before "git stash pop" when the pop fails
+# ---------------------------------------------------------------------------
+_give_back_stash() {
+  [[ ${_rebase_stash_created} -eq 1 ]] || return 0
+  _rebase_stash_created=0
+  if git stash pop >>"$logfile" 2>&1; then
+    echo "  [OK] Stashed changes restored" | tee -a "$logfile"
+  else
+    err_tee "  [!] Your uncommitted changes are still stashed -- ${1}git stash pop"
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -449,6 +475,7 @@ _cmd_rebase_onto() {
   [[ ${rebase_rc} -eq ${CGW_RC_INDEX_LOCKED} ]] && _abort_on_lock_refusal "Rebase"
 
   if [[ ${rebase_exit} -ne 0 ]]; then
+    _abort_if_rebase_not_started
     echo "" | tee -a "$logfile"
     err_tee "[FAIL] REBASE HIT CONFLICTS"
     echo "" | tee -a "$logfile"
@@ -580,6 +607,7 @@ _cmd_squash_last() {
   [[ ${rebase_rc} -eq ${CGW_RC_INDEX_LOCKED} ]] && _abort_on_lock_refusal "Interactive rebase"
 
   if [[ ${rebase_exit} -ne 0 ]]; then
+    _abort_if_rebase_not_started
     echo "" | tee -a "$logfile"
     err_tee "[FAIL] INTERACTIVE REBASE HIT CONFLICTS"
     echo "" | tee -a "$logfile"
