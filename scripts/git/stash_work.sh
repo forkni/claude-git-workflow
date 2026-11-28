@@ -59,6 +59,16 @@ usage() {
   echo "  ./scripts/git/stash_work.sh drop stash@{0} --yes"
 }
 
+# Print a hash of the work tree's state: tracked changes against HEAD (index and work
+# tree) plus the list of untracked paths. Two equal hashes mean a git command left the
+# tree as it found it.
+_stash_tree_fingerprint() {
+  {
+    git diff HEAD --binary 2>/dev/null
+    git status --porcelain -z --untracked-files=all 2>/dev/null
+  } | git hash-object --stdin
+}
+
 main() {
   if [[ $# -eq 0 ]]; then
     usage
@@ -138,9 +148,16 @@ main() {
       fi
 
       local target="${ref:-stash@{0}}"
+      # git stash pop takes a bare index too; spell it out so the advice below is valid git.
+      [[ "${target}" =~ ^[0-9]+$ ]] && target="stash@{${target}}"
       echo "Applying: $(git stash list | grep "^${target}" || echo "${target}")"
       echo ""
 
+      # Fingerprint the tree first: a pop that stops part-way (a -u stash whose untracked
+      # file is already present) applies the tracked changes and only then fails, with no
+      # conflict left behind -- that must not be reported as "not applied".
+      local tree_before
+      tree_before=$(_stash_tree_fingerprint)
       local pop_rc=0
       cgw_run_with_lock_retry git stash pop "${target}" || pop_rc=$?
       if [[ ${pop_rc} -eq 0 ]]; then
@@ -152,9 +169,22 @@ main() {
         err "Stash pop blocked by the index lock -- stash ${target} was not applied and is still saved"
         echo "  Retry once the other git process finishes: ./scripts/git/stash_work.sh pop ${target}"
         exit 1
-      else
+      elif cgw_stopped_on_conflicts; then
         echo "[ERROR] Stash pop failed -- conflicts may need manual resolution" >&2
         echo "  Resolve conflicts, then: git stash drop ${target}"
+        exit 1
+      elif [[ "$(_stash_tree_fingerprint)" != "${tree_before}" ]]; then
+        # git applied part of the stash, then stopped. The stash still holds the rest.
+        err "Stash pop stopped part-way -- some of stash ${target} was applied, the rest was not (see the error above)"
+        echo "  The stash is still saved: do NOT drop it until every file is back."
+        echo "  Move aside the untracked files git names, then restore them from the stash:"
+        echo "    git checkout ${target}^3 -- <file>"
+        exit 1
+      else
+        # No conflicted file: git refused before applying (a local change or an untracked
+        # file in the way). The stash is the only copy of the work: never suggest drop.
+        err "Stash pop refused by git -- stash ${target} was not applied and is still saved (see the error above)"
+        echo "  Commit or stash the local changes git names, then: ./scripts/git/stash_work.sh pop ${target}"
         exit 1
       fi
       ;;

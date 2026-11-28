@@ -6,6 +6,7 @@
 #
 # Functions:
 #   cgw_classify_conflicts()       - Parse git status into 8 conflict-category arrays; sets CGW_CONFLICT_TOTAL
+#   cgw_stopped_on_conflicts()     - 0 if the last merge/pick/pop stopped on conflicts (not refused)
 #   cgw_conflict_path_is_binary()  - 0 if a conflicted path is binary (gitattributes or NUL in the theirs blob)
 #   cgw_resolve_safe_conflicts()   - Auto-resolve DU/DD, emit halt messages; sets CGW_CONFLICT_STATE
 #   cgw_print_conflict_summary()   - Print categorised file list from the last classify call
@@ -117,6 +118,28 @@ cgw_classify_conflicts() {
 
   unset -f _cgw_classify_one
   [[ "${CGW_CONFLICT_TOTAL}" -gt 0 ]]
+}
+
+# cgw_stopped_on_conflicts
+#   0 when the last merge-family command (merge, cherry-pick, stash pop) stopped on
+#   conflicts: the index holds unmerged entries (every XY code, UA included), or rerere
+#   met conflicts and resolved and staged them all (rerere.autoUpdate leaves no unmerged
+#   entry; MERGE_RR lists the paths rerere is tracking). 1 otherwise -- git refused the
+#   operation, or failed for another reason. An empty MERGE_RR is ambiguous (git 2.50):
+#   rerere empties it when it resolves and stages every conflict, and a conflicted merge
+#   that was resolved and committed leaves it behind until a branch switch. So an empty
+#   MERGE_RR counts only while a merge or cherry-pick is in progress; a stash pop never
+#   leaves MERGE_HEAD, so a leftover cannot turn its refusal into a "conflict".
+#   Use this, not cgw_classify_conflicts, to tell a conflict from a refusal: the
+#   classifier has no UA category and counts AD (added, then deleted in the work tree).
+cgw_stopped_on_conflicts() {
+  [[ -n "$(git ls-files --unmerged 2>/dev/null)" ]] && return 0
+  local merge_rr
+  merge_rr=$(git rev-parse --git-path MERGE_RR 2>/dev/null) || return 1
+  [[ -s "${merge_rr}" ]] && return 0
+  [[ -f "${merge_rr}" ]] || return 1
+  git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 ||
+    git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1
 }
 
 cgw_conflict_path_is_binary() {
