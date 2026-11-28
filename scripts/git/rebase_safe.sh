@@ -329,10 +329,36 @@ _abort_if_rebase_not_started() {
   cgw_rebase_in_progress && return 0
   echo "" | tee -a "$logfile"
   err_tee "[FAIL] REBASE DID NOT START: git refused before replaying any commit (see the error above)"
-  echo "  No rebase is in progress and the branch is unchanged." | tee -a "$logfile"
+  local head_now="" head_before=""
+  head_now="$(git rev-parse --verify --quiet HEAD 2>/dev/null)"
+  [[ -n "${CGW_BACKUP_TAG:-}" ]] &&
+    head_before="$(git rev-parse --verify --quiet "${CGW_BACKUP_TAG}^{commit}" 2>/dev/null)"
+  if [[ -z "${head_before}" ]]; then
+    echo "  No rebase is in progress." | tee -a "$logfile"
+  elif [[ "${head_now}" == "${head_before}" ]]; then
+    echo "  No rebase is in progress and the branch is unchanged." | tee -a "$logfile"
+  else
+    echo "  No rebase is in progress, but HEAD no longer matches the backup tag." | tee -a "$logfile"
+    echo "  To restore: git reset --hard ${CGW_BACKUP_TAG}" | tee -a "$logfile"
+  fi
   _give_back_stash ""
   echo "Full log: $logfile"
   exit 1
+}
+
+# ---------------------------------------------------------------------------
+# _note_stash_kept — a rebase stopped part-way (conflicts, or an edit/break step):
+# the auto-stash must wait until it finishes, and a later --continue or --abort
+# runs in a new process that no longer knows it exists. Say where it is, then
+# clear the flag so the EXIT trap does not repeat it.
+# Globals:   logfile, _rebase_stash_created (read/write)
+# Arguments: none
+# ---------------------------------------------------------------------------
+_note_stash_kept() {
+  [[ ${_rebase_stash_created} -eq 1 ]] || return 0
+  _rebase_stash_created=0
+  echo "  [!] Your uncommitted changes are stashed -- once the rebase finishes or is aborted: git stash pop" | tee -a "$logfile"
+  echo ""
 }
 
 # ---------------------------------------------------------------------------
@@ -489,9 +515,9 @@ _cmd_rebase_onto() {
     echo "  To abort and restore:"
     echo "    ./scripts/git/rebase_safe.sh --abort"
     echo ""
-    echo "Full log: $logfile"
     # Don't restore stash -- user needs to resolve rebase first
-    _rebase_stash_created=0
+    _note_stash_kept
+    echo "Full log: $logfile"
     exit 1
   fi
 
@@ -621,9 +647,25 @@ _cmd_squash_last() {
     echo "  To abort and restore:"
     echo "    ./scripts/git/rebase_safe.sh --abort"
     echo ""
+    _note_stash_kept
     echo "Full log: $logfile"
-    _rebase_stash_created=0
     exit 1
+  fi
+
+  # An edit or break step in the todo list stops the rebase with exit 0: it is
+  # paused, not complete, so the auto-stash must wait.
+  if cgw_rebase_in_progress; then
+    echo "" | tee -a "$logfile"
+    echo "[!] INTERACTIVE REBASE PAUSED (an edit/break step in the todo list)" | tee -a "$logfile"
+    echo "  Make your changes, then:"
+    echo "    ./scripts/git/rebase_safe.sh --continue"
+    echo ""
+    echo "  To abort and restore:"
+    echo "    ./scripts/git/rebase_safe.sh --abort"
+    echo ""
+    _note_stash_kept
+    echo "Full log: $logfile"
+    exit 0
   fi
 
   _restore_stash_if_needed

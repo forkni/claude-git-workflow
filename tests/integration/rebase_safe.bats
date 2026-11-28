@@ -348,6 +348,24 @@ _install_refusing_hook() {
   [[ "${output}" != *"HIT CONFLICTS"* ]]
 }
 
+# ── an edit step pauses the rebase with exit 0: not complete ──────────────────
+
+@test "--squash-last: an edit step is reported as paused and the autostash is kept" {
+  _commit_on development extra.txt
+  local ed="${TEST_TMPDIR}/edit-first.sh"
+  printf '#!/bin/sh\nsed -i.bak -e "1s/^pick/edit/" "$1"\n' >"${ed}"
+  chmod +x "${ed}"
+  echo "dirty" >>"${TEST_REPO_DIR}/DEV.md"
+
+  GIT_SEQUENCE_EDITOR="${ed}" run run_script rebase_safe.sh --squash-last 2 --autosquash --autostash --non-interactive
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"INTERACTIVE REBASE PAUSED"* ]]
+  [[ "${output}" != *"SQUASH COMPLETE"* ]]
+  [[ "${output}" == *"Your uncommitted changes are stashed"* ]]
+  [ -n "$(git -C "${TEST_REPO_DIR}" stash list)" ]
+  git -C "${TEST_REPO_DIR}" rebase --abort
+}
+
 # ── a piped answer that runs out names the prompt it ran out on ──────────────
 
 @test "--onto: stdin EOF on the second prompt names that prompt" {
