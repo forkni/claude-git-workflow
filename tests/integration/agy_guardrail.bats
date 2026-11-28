@@ -483,6 +483,18 @@ _pyguard_home() {
   grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
 }
 
+@test "python guardrail registered from outside ~/.claude/tools: legacy guardrail is still installed" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  local h
+  h="$(_pyguard_home unwired)"
+  printf '{"cgw-git-guardrail":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"python \\"%s/old-tools/git_guardrail.py\\""}]}]}}\n' \
+    "${h}" >"${h}/.gemini/config/hooks.json"
+  HOME="${h}" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.sh" ]
+  grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
+}
+
 @test "python guardrail active: an existing legacy install is retired, foreign hooks kept" {
   _require_jq
   mkdir -p "${TEST_REPO_DIR}/.agents"

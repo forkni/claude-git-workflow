@@ -993,10 +993,12 @@ _cc_guard_mod_active() {
 #   ~/.gemini/config/hooks.json registers a command that names it (the layout a
 #   claude-dotfiles install.ps1 deploys). Both are required, as for
 #   _cc_guard_mod_active, so a script that nothing runs cannot cost a project
-#   its only Antigravity guardrail.
+#   its only Antigravity guardrail. The registration must name the script under
+#   .claude/tools/ (forward or JSON-escaped back slashes): a stale entry for a
+#   git_guardrail.py elsewhere does not count.
 _agy_guard_py_active() {
   [[ -f "${HOME}/.claude/tools/git_guardrail.py" ]] || return 1
-  grep -qF "git_guardrail.py" "$(_harness_spec agy settings_json:global)" 2>/dev/null
+  grep -qE '\.claude[/\\]+tools[/\\]+git_guardrail\.py' "$(_harness_spec agy settings_json:global)" 2>/dev/null
 }
 
 # _guard_superseded <host>
@@ -1027,7 +1029,8 @@ _unregister_guardrail() {
     tmp="$(mktemp)"
     jq --arg k1 "${k1}" --arg k2 "${k2}" --arg marker "${marker}" '
       .[$k1][$k2] |= (
-        map(.hooks = ((.hooks // []) | map(select((.command // "") | contains($marker) | not))))
+        (. // [])
+        | map(.hooks = ((.hooks // []) | map(select((.command // "") | contains($marker) | not))))
         | map(select(.hooks | length > 0))
       )
       | if (.[$k1][$k2] | length) == 0 then del(.[$k1][$k2]) else . end
@@ -1058,8 +1061,8 @@ for e in ptu:
     e['hooks'] = [h for h in e.get('hooks', []) if marker not in h.get('command', '')]
 ptu[:] = [e for e in ptu if e['hooks']]
 if not ptu:
-    data[k1].pop(k2, None)
-if not data[k1]:
+    data.get(k1, {}).pop(k2, None)
+if k1 in data and not data[k1]:
     data.pop(k1)
 with open(path, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
@@ -1666,6 +1669,13 @@ _print_summary() {
         break
       fi
     done
+    # A retire can keep a customised adapter whose registration it removed: that
+    # file does not make the legacy guardrail installed.
+    if _guard_superseded "${_host}"; then
+      printf '  %-16ssuperseded by the %s\n' "$(_harness_spec "${_host}" summary_guardrail)" \
+        "$(_harness_spec "${_host}" retire_reason)"
+      continue
+    fi
     for _mode in local global; do
       [[ "${_mode}" == "global" && ${global_skill} -eq 0 ]] && continue
       if [[ -f "$(_harness_spec "${_host}" "guardrail_dst:${_mode}")" ]]; then
