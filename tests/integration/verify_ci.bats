@@ -380,6 +380,22 @@ _push_feature_head() {
   [ "${output}" == "CI: green ${sha}" ]
 }
 
+@test "PR mode: checks that register a little after the push are waited for: green" {
+  # Real gh fails with "no checks reported on the '<branch>' branch" until the
+  # first check of a fresh head registers; that is lag, not a failed gate.
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_WORKFLOWS="Branch Protection"
+  export MOCK_GH_CHECKS_JSON=""
+  export MOCK_GH_CHECKS_JSON_AFTER=2
+  export MOCK_GH_CHECKS_JSON_LATER="${CHECK_BP_PASS}"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 0 ]
+  [ "${output}" == "CI: green ${pushed}" ]
+}
+
 @test "PR mode: no checks appearing while workflows are active is unverified: exit 2" {
   install_mock_gh
   local pushed
