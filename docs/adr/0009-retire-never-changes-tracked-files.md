@@ -27,6 +27,11 @@ was then false.
   machine, both guardrails run in that project. They give the same verdicts.
 - The rule applies to both harnesses. It is checked on every run, so a project that starts to
   track its install later is kept from that run on.
+- A tracked `.cmd` that differs from the stock CGW runner is project-owned, not a part of the
+  install (amended 2026-11-28). claude-dotfiles tracks its own `.cmd` shim, which calls the Python
+  guardrail. A run from before the retire left an untracked `.agents/hooks.json` there, and the
+  tracked shim then kept that leftover install: every sync put the shell hook back. Now the
+  untracked parts are retired. The tracked shim stays unchanged, as every tracked file does.
 
 ## Considered and rejected
 

@@ -599,6 +599,40 @@ _track() {
   grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
 }
 
+@test "python guardrail active: a tracked stock .cmd runner keeps the whole install" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  _run_configure "--non-interactive"
+  _track .agents/hooks/agy-block-dangerous-git.cmd
+
+  HOME="$(_pyguard_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"tracked in git"* ]]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.sh" ]
+  grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
+}
+
+# A project that tracks its own .cmd shim at the runner's path (it delegates to the
+# Python guardrail) and has a registration left over from a run before the retire
+# existed: the untracked leftovers are retired, the tracked shim is never touched.
+@test "python guardrail active: a tracked project-owned .cmd shim does not keep a leftover install" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  _run_configure "--non-interactive"
+  local shim="${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.cmd"
+  printf '@echo off\r\nrem project shim: delegates to the Python guardrail\r\n' >"${shim}"
+  _track .agents/hooks/agy-block-dangerous-git.cmd
+
+  HOME="$(_pyguard_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"tracked in git"* ]]
+  [[ "${output}" == *"retiring the legacy"* ]]
+  [[ "${output}" != *"differs from the stock CGW copy"* ]]
+  [ ! -e "${TEST_REPO_DIR}/.agents/hooks.json" ]
+  [ ! -e "${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.sh" ]
+  [ ! -e "${TEST_REPO_DIR}/.agents/hooks/_guardrail_core.sh" ]
+  # The tracked shim is unchanged, so a sync commits nothing under .agents/hooks
+  [ -z "$(git -C "${TEST_REPO_DIR}" status --porcelain --untracked-files=all -- .agents/hooks.json .agents/hooks)" ]
+}
+
 @test "python guardrail active: a tracked hooks.json without a CGW entry is not an install" {
   mkdir -p "${TEST_REPO_DIR}/.agents"
   printf '{"other":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"keep-me.sh"}]}]}}\n' \
