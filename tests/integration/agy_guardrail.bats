@@ -551,3 +551,62 @@ _pyguard_home() {
   [[ "${output}" != *"retiring the legacy"* ]]
   [[ "${output}" != *"differs from the stock CGW copy"* ]]
 }
+
+# ── a tracked install belongs to every clone: never retired (ADR-0009) ───────
+
+_track() {
+  git -C "${TEST_REPO_DIR}" add -f -- "$@"
+  git -C "${TEST_REPO_DIR}" -c core.hooksPath=/dev/null commit --quiet -m "chore: track $*"
+}
+
+@test "python guardrail active: a tracked install is kept, not retired" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  _run_configure "--non-interactive"
+  _track .agents/hooks.json .agents/hooks
+
+  HOME="$(_pyguard_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"retiring the legacy"* ]]
+  [[ "${output}" == *"tracked in git"* ]]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.sh" ]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/_guardrail_core.sh" ]
+  grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
+  # The guardrail files the team shares are unchanged
+  [ -z "$(git -C "${TEST_REPO_DIR}" status --porcelain -- .agents/hooks.json .agents/hooks)" ]
+}
+
+@test "python guardrail active: a tracked install is still maintained" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  _run_configure "--non-interactive"
+  _track .agents/hooks.json .agents/hooks
+  rm "${TEST_REPO_DIR}/.agents/hooks/_guardrail_core.sh"
+
+  HOME="$(_pyguard_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/_guardrail_core.sh" ]
+}
+
+@test "python guardrail active: one tracked part keeps the whole install" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  _run_configure "--non-interactive"
+  _track .agents/hooks.json
+
+  HOME="$(_pyguard_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"retiring the legacy"* ]]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.sh" ]
+  [ -f "${TEST_REPO_DIR}/.agents/hooks/_guardrail_core.sh" ]
+  grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
+}
+
+@test "python guardrail active: a tracked hooks.json without a CGW entry is not an install" {
+  mkdir -p "${TEST_REPO_DIR}/.agents"
+  printf '{"other":{"PreToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"keep-me.sh"}]}]}}\n' \
+    >"${TEST_REPO_DIR}/.agents/hooks.json"
+  _track .agents/hooks.json
+
+  HOME="$(_pyguard_home wired)" run _run_configure "--non-interactive"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${TEST_REPO_DIR}/.agents/hooks/agy-block-dangerous-git.sh" ]
+  run ! grep -q "agy-block-dangerous-git" "${TEST_REPO_DIR}/.agents/hooks.json"
+}

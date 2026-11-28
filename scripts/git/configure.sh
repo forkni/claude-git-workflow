@@ -694,9 +694,19 @@ _offer_harness_install() {
   # A machine-wide guardrail (the git-guardrail mod for Claude Code, the Python
   # guardrail for Antigravity) replaces the legacy shell hook: retire it
   # (idempotent, quiet when already gone) rather than offering to install it.
+  # A local install with any git-tracked part belongs to every clone: keep it and
+  # maintain it as if nothing superseded it (ADR-0009).
   if [[ "${what}" == "guardrail" ]] && _guard_superseded "${host}"; then
-    _retire_guardrail "${host}" "${mode}"
-    return 0
+    local tracked=""
+    [[ "${mode}" == "local" ]] && tracked="$(_guard_tracked_install "${host}")"
+    if [[ -z "${tracked}" ]]; then
+      _retire_guardrail "${host}" "${mode}"
+      return 0
+    fi
+    echo ""
+    echo "$(_harness_spec "${host}" retire_reason) detected, but the $(_harness_spec "${host}" label) guardrail is tracked in git -- kept for every clone (ADR-0009):"
+    local _tp
+    while IFS= read -r _tp; do echo "  ${_tp}"; done <<<"${tracked}"
   fi
 
   echo ""
@@ -1009,6 +1019,33 @@ _guard_superseded() {
     agy) _agy_guard_py_active ;;
     *) return 1 ;;
   esac
+}
+
+# _guard_tracked_install <host>
+#   Query: prints the git-tracked parts of the host's local guardrail install, one
+#   per line, and returns 0 when there is at least one. A tracked install belongs to
+#   every clone, so a retire must leave all of it alone (ADR-0009). An install
+#   exists only when the adapter or the CGW registration does (as for
+#   _retire_guardrail), so a tracked project-owned .cmd shim alone, or a tracked
+#   settings file with other hooks only, is not one.
+_guard_tracked_install() {
+  local host="$1" hook_dst settings_json marker p rel found=1
+  hook_dst="$(_harness_spec "${host}" guardrail_dst:local)"
+  settings_json="$(_harness_spec "${host}" settings_json:local)"
+  marker="$(_guardrail_spec "${host}" marker)"
+  local registered=1
+  grep -qF -- "${marker}" "${settings_json}" 2>/dev/null && registered=0
+  [[ -f "${hook_dst}" || ${registered} -eq 0 ]] || return 1
+  local -a parts=("${hook_dst}" "${hook_dst%.sh}.cmd" "$(dirname "${hook_dst}")/_guardrail_core.sh")
+  [[ ${registered} -eq 0 ]] && parts+=("${settings_json}")
+  for p in "${parts[@]}"; do
+    rel="${p#"${PROJECT_ROOT}"/}"
+    if git -C "${PROJECT_ROOT}" ls-files --error-unmatch -- "${rel}" >/dev/null 2>&1; then
+      printf '%s\n' "${rel}"
+      found=0
+    fi
+  done
+  return "${found}"
 }
 
 # _unregister_guardrail <host> <json_file>
@@ -1670,8 +1707,9 @@ _print_summary() {
       fi
     done
     # A retire can keep a customised adapter whose registration it removed: that
-    # file does not make the legacy guardrail installed.
-    if _guard_superseded "${_host}"; then
+    # file does not make the legacy guardrail installed. A tracked install is kept
+    # and maintained (ADR-0009), so it is reported as installed below.
+    if _guard_superseded "${_host}" && ! _guard_tracked_install "${_host}" >/dev/null; then
       printf '  %-16ssuperseded by the %s\n' "$(_harness_spec "${_host}" summary_guardrail)" \
         "$(_harness_spec "${_host}" retire_reason)"
       continue
