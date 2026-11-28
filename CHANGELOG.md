@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.26.2 (2026-11-28)
+
+> Changes since `v0.26.1`
+
+### Bug Fixes
+
+- **`merge_with_validation.sh` no longer commits a merge that a `pre-merge-commit` hook refused**: when the hook refused, the script reported "Merge conflicts detected" and then made the merge commit itself with `git commit --no-edit`. `git commit` does not run `pre-merge-commit`, so the hook was overridden, the target branch moved and the output said `[OK] MERGE SUCCESSFUL`. A merge that stops with no conflict is now aborted and reported as `[FAIL] MERGE REFUSED`, exit `1`, and the exit trap gives abort-only advice.
+- **`stash_work.sh pop` no longer advises `git stash drop` after a refused pop**: when a local change or an untracked file blocked the pop, nothing was applied and the stash was the only copy of the work, but the advice was "Resolve conflicts, then: `git stash drop`". A refused pop now says the stash was not applied and is still saved. A pop that stopped part-way (a `-u` stash whose untracked file already exists) is reported as partly applied, with the command that restores the rest. Real conflicts keep the old advice.
+- **A git refusal is no longer reported as a conflict**: `rebase_safe.sh` printed `REBASE HIT CONFLICTS` and `--continue` advice when a `pre-rebase` hook refused, and kept an `--autostash` stashed. `cherry_pick_commits.sh` called an untracked file in the way "already applied?" or "hit conflicts", and `sync_branches.sh` called a refused auto-stash pop "restored with conflicts". Each script now prints a refusal as a refusal (`REBASE DID NOT START`, `CHERRY-PICK REFUSED`, "NOT restored") and gives the auto-stash back. The new `cgw_stopped_on_conflicts` decides this from unmerged index entries and rerere's `MERGE_RR`, so `UA` conflicts, `AD` paths and conflicts that rerere resolved are classified correctly.
+- **`rebase_safe.sh --squash-last` reports a paused rebase**: an `edit` or `break` step made `git rebase -i` exit `0` with the rebase still in progress, and the script printed `SQUASH COMPLETE` and popped the auto-stash into it. It now prints `INTERACTIVE REBASE PAUSED` and keeps the stash. Every path that keeps the auto-stash says where the changes are.
+- **`cgw_confirm` names the prompt when stdin runs out**: with `CGW_NON_INTERACTIVE=0` and too few piped answers, `[WARN] no answer on stdin (not a terminal) -- treated as no` did not say which prompt got no answer, and `read -p` prints no prompt without a terminal. The warning now ends with `(<prompt>)`.
+- **`verify_ci.sh --pr` waits for checks to register**: right after a push, `gh pr checks` fails with "no checks reported on the '<branch>' branch", even with `--json`. The script treated that as a failed query and printed `CI: unverified` within seconds, so the appear-wait (`CGW_PR_CHECKS_APPEAR_SECONDS`) never ran. That one error now means "no checks yet". The test mock for `gh` now fails the same way.
+- **`configure.sh` retires the Antigravity shell guardrail when the Python git guardrail is active**: on a machine where `~/.claude/tools/git_guardrail.py` serves Antigravity through `~/.gemini/config/hooks.json`, each `sync_cgw_tooling.sh` run put the project's `.agents/hooks.json`, adapter, `.cmd` runner and `_guardrail_core.sh` back. The Antigravity guardrail is now retired as the Claude Code one is when the `git-guardrail` mod is active. The global registration must name the script under `.claude/tools/`, and an empty project `hooks.json` is removed in local mode only.
+- **A git-tracked guardrail install is never retired (ADR-0009)**: a retire depends on one machine, but `sync_cgw_tooling.sh` commits every changed path, and `.agents/` is not local-only. In a project that tracks its install, one sync on such a machine removed the guardrail for every teammate. When any part of an install is tracked, `configure.sh` now keeps the whole install, lists the tracked paths and keeps it current. The setup summary says "superseded" only for an install that was retired.
+
+### Documentation
+
+- ADR-0009 records the retire rule. `CONTEXT.md` defines **superseded guardrail** and **retire**.
+
 ## v0.26.1 (2026-11-27)
 
 > Changes since `v0.26.0`
