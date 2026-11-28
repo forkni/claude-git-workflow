@@ -259,6 +259,16 @@ Both adapters currently accept both payload shapes; they differ only in which sh
 
 ---
 
+## superseded guardrail
+
+A project's **guardrail** install that a machine-wide guardrail on this machine replaces (the `git-guardrail` mod for Claude Code, the Python git guardrail for Antigravity). Superseded is a fact about one machine, never about the project.
+
+**Retire**: removing a superseded install from the project, so the machine runs one guardrail, not two. A retire never changes a file that git tracks: a tracked install belongs to every clone. When any part of an install (registration file, adapter, runner, core) is tracked, the whole install is kept and maintained as if nothing superseded it. A retire acts only on an install that is fully untracked.
+
+*Avoid*: uninstall, remove (a retire is conditional and per machine)
+
+---
+
 ## remote status
 
 The shared module for querying remote reachability, remote branch existence, and commit distance between two refs. Concentrates a seam previously scattered across ~10 inline `git rev-list --count` and `git ls-remote` call sites in 6+ scripts, several of which were untested (notably `repo_health.sh`).
