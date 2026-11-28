@@ -1041,10 +1041,11 @@ cgw_confirm() {
 
   # Interactive prompt. EOF with no answer (stdin closed while prompts were forced with
   # CGW_NON_INTERACTIVE=0) is a "no" that says so, never a silent deny or a silent default.
+  # read -p prints no prompt when stdin is not a terminal, so the warning names it.
   local response=""
   if [[ -n "${literal_token}" ]]; then
     if ! read -r -p "${prompt} " response && [[ -z "${response}" ]]; then
-      echo "[WARN] no answer on stdin (not a terminal) -- treated as no" >&2
+      echo "[WARN] no answer on stdin (not a terminal) -- treated as no (${prompt})" >&2
       return 1
     fi
     [[ "${response}" == "${literal_token}" ]] && return 0 || return 1
@@ -1056,7 +1057,7 @@ cgw_confirm() {
       *) hint="" ;;
     esac
     if ! read -r -p "${prompt} (yes/no)${hint}: " response && [[ -z "${response}" ]]; then
-      echo "[WARN] no answer on stdin (not a terminal) -- treated as no" >&2
+      echo "[WARN] no answer on stdin (not a terminal) -- treated as no (${prompt})" >&2
       return 1
     fi
     if [[ -z "${response}" ]]; then
