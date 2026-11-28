@@ -276,17 +276,22 @@ _step_partial_pick() {
   return 0
 }
 
-# A failed pick that left no CHERRY_PICK_HEAD and no conflicted file was refused by
-# git before it applied anything (an untracked file in the way, for example). That is
-# neither a conflict nor an empty pick, and there is nothing to abort or reset.
+# A failed pick that left no CHERRY_PICK_HEAD, no conflict and no change to the index
+# or tracked files was refused by git before it applied anything (an untracked file in
+# the way, for example). That is neither a conflict nor an empty pick, and there is
+# nothing to abort or reset. A --no-commit pick never writes CHERRY_PICK_HEAD, and with
+# rerere.autoUpdate its conflicts leave no unmerged entry, so the tree must also match
+# HEAD (pre-op validation guaranteed it clean) before the failure counts as a refusal.
 # Returns 0 after reporting a refusal, 1 when the failure is something else.
 #   _cp_report_if_refused <original_branch>
 _cp_report_if_refused() {
   git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1 && return 1
-  cgw_classify_conflicts && return 1
+  cgw_stopped_on_conflicts && return 1
+  git diff --quiet HEAD -- 2>/dev/null || return 1
   echo "" | tee -a "$logfile"
   err_tee "[FAIL] CHERRY-PICK REFUSED: git stopped before applying anything (see the error above)"
-  err_tee "  Nothing was applied. Move or commit the files git names, then pick again."
+  err_tee "  Nothing was applied. Fix what git reports above (for example, move or commit"
+  err_tee "  the files it names), then pick again."
   _cp_return_to_original "$1"
   return 0
 }

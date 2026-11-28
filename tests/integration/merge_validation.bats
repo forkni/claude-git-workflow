@@ -618,3 +618,51 @@ _seed_add_then_delete_local_file_on_source() {
   [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" = "${main_before}" ]
   ! git -C "${TEST_REPO_DIR}" rev-parse -q --verify MERGE_HEAD
 }
+
+# rerere.autoUpdate resolves and stages a recorded conflict: git merge still exits 1,
+# with no unmerged entry. That is a resolved conflict, not a refusal -- never abort it.
+@test "a conflict rerere resolved and staged is committed, not aborted as refused" {
+  git -C "${TEST_REPO_DIR}" config rerere.enabled true
+  git -C "${TEST_REPO_DIR}" config rerere.autoUpdate true
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  printf 'dev-line1\n' > "${TEST_REPO_DIR}/conflict.txt"
+  git -C "${TEST_REPO_DIR}" add conflict.txt
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "feat: dev adds conflict.txt"
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  printf 'main-line1\n' > "${TEST_REPO_DIR}/conflict.txt"
+  git -C "${TEST_REPO_DIR}" add conflict.txt
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "fix: main adds conflict.txt"
+  # Record a resolution, then rewind so the script meets the same conflict again.
+  git -C "${TEST_REPO_DIR}" merge --quiet --no-ff development -m "rec" >/dev/null 2>&1 || true
+  printf 'resolved\n' > "${TEST_REPO_DIR}/conflict.txt"
+  git -C "${TEST_REPO_DIR}" add conflict.txt
+  git -C "${TEST_REPO_DIR}" commit --quiet --no-edit
+  git -C "${TEST_REPO_DIR}" reset --quiet --hard HEAD~1
+
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  run _run_merge "--non-interactive"
+  [[ "${output}" != *"MERGE REFUSED"* ]]
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${TEST_REPO_DIR}/conflict.txt")" = "resolved" ]
+}
+
+# An "added by them" (UA) conflict -- a file of theirs moved aside for a directory of
+# ours -- is a conflict: the merge must stay paused, not be aborted as refused.
+@test "a UA-only conflict is not reported as a refusal" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  echo "file" > "${TEST_REPO_DIR}/clash"
+  git -C "${TEST_REPO_DIR}" add clash
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "feat: dev adds clash as a file"
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  mkdir "${TEST_REPO_DIR}/clash"
+  echo "inner" > "${TEST_REPO_DIR}/clash/inner.txt"
+  git -C "${TEST_REPO_DIR}" add clash
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "fix: main adds clash as a directory"
+
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  run _run_merge "--non-interactive"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"MERGE REFUSED"* ]]
+  git -C "${TEST_REPO_DIR}" rev-parse -q --verify MERGE_HEAD
+}
+
