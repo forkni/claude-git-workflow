@@ -790,6 +790,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` â€
 | `CGW_PR_CHECKS_POLL_SECONDS=<seconds>` | `merge_pr.sh --wait-checks`: seconds between polls while waiting for the PR head or its checks (default: `5`) |
 | `CGW_ICASE_PATHSPECS=0` | Disable the automatic case-insensitive pathspecs on Windows (default: `1`) |
 | `CGW_REFLOG_PREFIX=<text>` | Prefix for `GIT_REFLOG_ACTION`, so CGW operations are identifiable in `recover.sh reflog` (default: `cgw`) |
+| `CGW_LOG_DIR=<path>` | Folder for the log files, created if missing (default: empty = `logs/` in the project root). A relative path is taken from the project root. An absolute path in the main worktree's `.cgw.conf` keeps `logs/` out of every linked worktree |
 | `CGW_UV_SYNC_ARGS=<args>` | uv projects: `check_lint.sh` runs `uv sync --check <args>` when a typechecker and `uv.lock` exist, and fails (exit `2`) with the `uv sync <args>` remedy if `.venv` drifted (default: `--group dev`); `--skip-typecheck` skips it |
 | `CGW_LOCAL_FILES=<paths>` | Space-separated files never committed (default: `CLAUDE.md MEMORY.md .claude/ logs/`) |
 | `CGW_LOCAL_FILES_EXEMPT=<paths>` | Space-separated paths exempt from the block (e.g. `.claude/settings.json` inside the blocked `.claude/`) |

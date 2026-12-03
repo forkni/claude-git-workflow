@@ -323,3 +323,47 @@ CONF
   [[ "${output}" == *"ignored"* ]]
   [[ "${output}" == *"non-conventional"* ]] || [[ "${output}" == *"format"* ]]
 }
+
+# ── Autosquash subjects ───────────────────────────────────────────────────────
+# The grammar accepts "fixup! <valid subject>" so that commit_enhanced.sh can
+# make the commit. A fixup is fine on a feature branch, but it must be squashed
+# before it reaches a guarded (source, target or protected) branch.
+
+@test "pre-push allows a fixup! commit with a valid subject on a feature branch" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/x
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  echo "more" >> "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "fixup! feat: add feature.txt"
+
+  run git -C "${TEST_REPO_DIR}" push origin feat/x
+  [ "${status}" -eq 0 ]
+}
+
+@test "pre-push blocks a fixup! commit on a feature branch when the rest is not conventional" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/x
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "fixup! wip: feature"
+
+  run git -C "${TEST_REPO_DIR}" push origin feat/x
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"non-conventional"* ]]
+}
+
+@test "pre-push blocks a fixup! commit pushed to main (a guarded branch)" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  echo "more" >> "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "squash! feat: add feature.txt"
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+  [[ "${output}" == *"--autosquash"* ]]
+}

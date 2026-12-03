@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **`CGW_LOG_DIR` sets the log folder**: the scripts always wrote their logs to `logs/` in the project root, so each linked worktree got a `logs/` folder of its own, which then had to be deleted. Set `CGW_LOG_DIR` (environment or `.cgw.conf`) to write the logs to another folder, created if missing. An absolute path is used as written; a relative path is taken from the project root. A linked worktree reads the main worktree's `.cgw.conf`, so one absolute path there serves every worktree. Empty (the default) keeps `logs/` in the project root, as before. The new `cgw_log_dir` in `_common.sh` gives the folder.
+- **`commit_enhanced.sh` accepts autosquash subjects**: `fixup! <subject>`, `squash! <subject>` and `amend! <subject>` (also nested, as in `fixup! fixup! <subject>`) pass the format check when `<subject>` is valid. Before, the check refused them, so a fixup commit for `rebase_safe.sh --autosquash` had to bypass the wrapper with raw `git commit --fixup`. `fixup! wip: x` and `fixup! add x` are still refused. The subject-length caps measure the text after the first colon, so the markers do not count against them. `undo_last.sh amend-message` and `hooks/pre-push` use the same check.
+
+### Behaviour changes
+
+- **`hooks/pre-push` refuses an autosquash commit on a guarded branch**: a `fixup!`, `squash!` or `amend!` commit pushed to the source, target or a protected branch is refused, with the `rebase_safe.sh --squash-last <N> --autosquash --non-interactive` remedy. On any other branch it is pushed. Before this release, the hook refused these commits on every branch as non-conventional.
+
 ## v0.26.2 (2026-11-28)
 
 > Changes since `v0.26.1`
