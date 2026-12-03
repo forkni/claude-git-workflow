@@ -382,6 +382,7 @@ _usage() {
   echo ""
   echo "Environment:"
   echo "  CGW_NON_INTERACTIVE=1   Same as --non-interactive"
+  echo "  CGW_NON_INTERACTIVE=0   Read answers from stdin (piped answers are ignored otherwise)"
   echo "  CGW_STAGED_ONLY=1       Same as --staged-only"
   echo "  CGW_ALL=1               Same as --all"
   echo "  CGW_NO_VENV=1           Same as --no-venv"
@@ -801,11 +802,7 @@ main() {
   local untracked_check=1
   local strict_untracked=0
 
-  # Auto-detect non-interactive mode when no TTY
-  if [[ ! -t 0 ]]; then
-    non_interactive=1
-    CGW_NON_INTERACTIVE=1
-  fi
+  # No TTY on stdin already set CGW_NON_INTERACTIVE=1 in _config.sh (ADR-0008).
 
   # CGW_* environment variable overrides
   [[ "${CGW_NON_INTERACTIVE:-0}" == "1" ]] && non_interactive=1
@@ -825,7 +822,7 @@ main() {
         ;;
       --non-interactive)
         non_interactive=1
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         shift
         ;;
       --skip-lint)
@@ -838,8 +835,8 @@ main() {
         shift
         ;;
       --interactive)
-        # Undo the no-TTY auto-detection above for cgw_confirm too, not just
-        # this script's own read -p prompts.
+        # Undo _config.sh's no-TTY auto-detection (ADR-0008) for cgw_confirm too,
+        # not just this script's own read -p prompts.
         non_interactive=0
         CGW_NON_INTERACTIVE=0
         shift
@@ -954,6 +951,10 @@ main() {
     echo "  Use --body-file <path>, or run with --non-interactive" >&2
     exit 1
   fi
+  # The pipe held the commit body, not answers: cgw_confirm must not report one as
+  # ignored (_CGW_NI_NO_TTY is set by _config.sh, ADR-0008).
+  # shellcheck disable=SC2034 # read by cgw_confirm in _common.sh
+  [[ ${body_from_stdin} -eq 1 ]] && _CGW_NI_NO_TTY=0
 
   init_logging "commit_enhanced"
   ensure_no_stale_index_lock || exit 1
@@ -1015,8 +1016,9 @@ main() {
 
   # A body with no subject is known now, outside a merge: refuse it before the
   # staging and lint steps run. (In a merge the body follows git's prepared
-  # merge message.)
-  if [[ ${#body_parts[@]} -gt 0 ]] && [[ -z "${commit_msg_param}" ]] && [[ ${merge_in_progress} -eq 0 ]]; then
+  # merge message.) A whitespace-only subject counts as none: git drops its blank
+  # lines, and the first body line would become the subject.
+  if [[ ${#body_parts[@]} -gt 0 ]] && [[ -z "${commit_msg_param//[[:space:]]/}" ]] && [[ ${merge_in_progress} -eq 0 ]]; then
     err "--body / --body-file add a body only: the subject is still the positional message"
     echo "Usage: ./scripts/git/commit_enhanced.sh \"feat: Your message\" --body \"Detail.\"" >&2
     exit 1
@@ -1152,7 +1154,7 @@ main() {
   # git commit -m keeps the line breaks; its whitespace cleanup only drops
   # trailing spaces and collapses repeated blank lines.
   if [[ ${#body_parts[@]} -gt 0 ]]; then
-    if [[ -z "${commit_msg}" ]]; then
+    if [[ -z "${commit_msg//[[:space:]]/}" ]]; then
       err "--body / --body-file add a body only: the subject is still the positional message"
     else
       commit_msg+=$'\n\n'"$(_join_body "${body_parts[@]}")"

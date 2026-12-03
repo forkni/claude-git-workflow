@@ -251,7 +251,12 @@ if [[ "\$1" == "pr" && "\$2" == "checks" ]]; then
       echo \$((c + 1)) >"${MOCK_BIN_DIR}/checkviews"
       out="\${MOCK_GH_CHECKS_JSON:-}"
       if [[ -n "\${MOCK_GH_CHECKS_JSON_AFTER:-}" && \$c -ge \$MOCK_GH_CHECKS_JSON_AFTER ]]; then out="\${MOCK_GH_CHECKS_JSON_LATER:-}"; fi
-      [[ -n "\$out" ]] && printf '%b\n' "\$out"
+      if [[ -z "\$out" ]]; then
+        # Real gh: no check on the head yet is an error, even with --json.
+        echo "no checks reported on the '\${MOCK_GH_PR_HEADREFNAME:-feature}' branch" >&2
+        exit 1
+      fi
+      printf '%b\n' "\$out"
       exit 0
       ;;
     *" --watch "*) exit \${MOCK_GH_CHECKS_WATCH_EXIT:-0} ;;

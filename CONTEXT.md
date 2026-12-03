@@ -100,14 +100,14 @@ The assumption that a path is meant to be staged in full, not by hunk — true o
 
 ## commit-message format
 
-The conventional-commit grammar enforced on every `commit_enhanced.sh` invocation and every commit in the pre-push hook range, with two exemptions: commits on a [[freeform-message branch]] (and even there, never on the source, target, or a protected branch), and merge-conclusion commits — with `MERGE_HEAD` set, `commit_enhanced.sh` uses git's prepared merge message (or an explicit override) verbatim, since a merge subject describes *what was merged* and has no change type; `hooks/pre-push` exempts merge commits by parent count for the same reason. Format: `<type>: <description>` where `<type>` is drawn from the built-in set (`feat|fix|docs|chore|test|refactor|style|perf`) plus any `CGW_EXTRA_PREFIXES` configured in `.cgw.conf`.
+The conventional-commit grammar enforced on every `commit_enhanced.sh` invocation and every commit in the pre-push hook range, with two exemptions: commits on a [[freeform-message branch]] (and even there, never on the source, target, or a protected branch), and merge-conclusion commits — with `MERGE_HEAD` set, `commit_enhanced.sh` uses git's prepared merge message (or an explicit override) verbatim, since a merge subject describes *what was merged* and has no change type; `hooks/pre-push` exempts merge commits by parent count for the same reason. Format: `<type>: <description>` where `<type>` is drawn from the built-in set (`feat|fix|docs|chore|test|refactor|style|perf`) plus any `CGW_EXTRA_PREFIXES` configured in `.cgw.conf`. An **autosquash subject** (`fixup! <subject>`, `squash! <subject>`, `amend! <subject>`, markers nested any number of times) is valid when `<subject>` is: it is what `git commit --fixup` writes and what `rebase_safe.sh --autosquash` folds away. The subject-length caps measure the text after the first colon, so the markers do not count. `hooks/pre-push` refuses an autosquash commit on a guarded branch (source, target or protected): it must be squashed before it reaches one.
 
 **Implementation seam**: the gates call two functions in `scripts/git/_common.sh`, which together are the commit-message policy:
 
 - `cgw_commit_message_mode <branch>` decides which policy applies and sets `CGW_MSG_MODE` (`freeform` or `conventional`) and `CGW_MSG_GLOB_IGNORED` (`1` when a freeform glob matched but a guarded branch refused it). No output.
 - `cgw_check_commit_message <msg>` gives the **verdict** under that mode: `0` acceptable, `1` the delegated `CGW_FREEFORM_MESSAGE_CHECK` rejected it, `2` the conventional grammar is not met. No output of its own.
 
-Both build on `cgw_validate_commit_message <msg>`, the pure grammar predicate (returns 0 on match, 1 otherwise). Each gate owns its wording and its response to a verdict, and the merge-commit skip (`commit_enhanced.sh` by `MERGE_HEAD`, `hooks/pre-push` by parent count). Skipped on [[freeform-message branch|#freeform-message-branch]]es — see below.
+Both build on `cgw_validate_commit_message <msg>`, the pure grammar predicate (returns 0 on match, 1 otherwise; it removes leading autosquash markers first). `cgw_is_autosquash_subject <msg>` is the predicate `hooks/pre-push` uses for the guarded-branch refusal. Each gate owns its wording and its response to a verdict, and the merge-commit skip (`commit_enhanced.sh` by `MERGE_HEAD`, `hooks/pre-push` by parent count). Skipped on [[freeform-message branch|#freeform-message-branch]]es — see below.
 
 **Callers**: `commit_enhanced.sh` (step [5]), `undo_last.sh` (amend-message path), `hooks/pre-push` (all commits in push range).
 
@@ -228,7 +228,7 @@ The shared module for all binary yes/no confirmation prompts in CGW scripts. Con
 - Default mode: reads a line from stdin; `yes` → returns 0, anything else → returns 1.
 - `--default yes|no`: maps an empty answer to confirmed or denied.
 - `--literal-token TOKEN`: requires the literal token (e.g., `CLEAR`, `FORCE`, `ROLLBACK`) instead of `yes/no` — used for destructive-operation double-confirms.
-- `--non-interactive abort|accept|deny`: explicit non-interactive policy declared at the call site. When `CGW_NON_INTERACTIVE=1`: `abort` prints a message and exits 1; `accept` returns 0 silently; `deny` returns 1 silently. Callers own the `CGW_NON_INTERACTIVE=1` assignment from their `[[ ! -t 0 ]]` check — `cgw_confirm` does not test TTY internally.
+- `--non-interactive abort|accept|deny`: explicit non-interactive policy declared at the call site. When `CGW_NON_INTERACTIVE=1`: `abort` prints a message and exits 1; `accept` returns 0; `deny` returns 1. Both are silent unless an answer was piped in: then the answer is ignored, and one notice says so. `CGW_NON_INTERACTIVE` is resolved once, in config resolution: a non-empty value in the environment (a per-run switch, not a `.cgw.conf` setting) wins, otherwise it is `1` when stdin is not a terminal. Scripts and `cgw_confirm` read the flag; neither tests the TTY.
 
 **Callers**: every binary confirmation prompt in `bisect_helper.sh`, `branch_cleanup.sh`, `cherry_pick_commits.sh`, `commit_enhanced.sh`, `configure.sh`, `create_release.sh`, `merge_docs.sh`, `merge_with_validation.sh`, `push_validated.sh`, `rebase_safe.sh`, `rollback_merge.sh`, `setup_attributes.sh`, `stash_work.sh`, `sync_branches.sh`, `undo_last.sh`. The 3-way `(yes/no/skip)` prompt in `commit_enhanced.sh` stays inline — the helper is binary only.
 
@@ -256,6 +256,16 @@ Both adapters currently accept both payload shapes; they differ only in which sh
 **Registration seam**: in `scripts/git/configure.sh`, `_guardrail_spec <host> <field>` is the per-harness table (settings-file keys, matcher, command marker, known-bad substrings); `_guardrail_is_registered <host> <json>` (query) and `_register_guardrail <host> <json> <cmd>` (modifier: drop stale CGW entries, keep all others, append) apply it identically through every backend — fresh write, jq, python, manual instructions. Adding a harness means adding its rows to the table, an adapter, and an installer that supplies paths and a smoke test.
 
 **Callers**: the two adapters. Installed (adapter + core, side by side) by `configure.sh` (`_install_cc_guardrail`, `_install_agy_guardrail`, via `_install_guardrail_core` and the registration seam above) and staged by `cgw-install.cmd` / `cgw-batch-install.cmd`. Tests: `tests/integration/guardrail_hosts.bats` holds the shared verdict table run through both adapters and both payload shapes.
+
+---
+
+## superseded guardrail
+
+A project's **guardrail** install that a machine-wide guardrail on this machine replaces (the `git-guardrail` mod for Claude Code, the Python git guardrail for Antigravity). Superseded is a fact about one machine, never about the project.
+
+**Retire**: removing a superseded install from the project, so the machine runs one guardrail, not two. A retire never changes a file that git tracks: a tracked install belongs to every clone. When any part of an install (registration file, adapter, runner, core) is tracked, the whole install is kept and maintained as if nothing superseded it. A tracked runner that differs from the stock CGW runner is project-owned, not a part. A retire acts only on an install that is fully untracked, and never changes a tracked project-owned file next to it.
+
+*Avoid*: uninstall, remove (a retire is conditional and per machine)
 
 ---
 

@@ -105,9 +105,6 @@ main() {
   local create=0
   local dry_run=0
 
-  # Auto-detect non-interactive mode when no TTY (matches pr_checkout.sh)
-  [[ ! -t 0 ]] && CGW_NON_INTERACTIVE=1
-
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --help | -h)
@@ -137,7 +134,7 @@ main() {
         ;;
       -c | --create) create=1 ;;
       --dry-run) dry_run=1 ;;
-      --non-interactive) CGW_NON_INTERACTIVE=1 ;;
+      --non-interactive) cgw_set_non_interactive ;;
       -*)
         err "Unknown flag: $1"
         exit 1

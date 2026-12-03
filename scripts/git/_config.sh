@@ -253,6 +253,7 @@ CGW_LOCK_RETRY_DELAY|1|int|fill|conf
 CGW_NET_TIMEOUT|120|int|fill|conf
 CGW_ICASE_PATHSPECS|1|bool|fill|conf
 CGW_REFLOG_PREFIX|cgw|str|fill|conf
+CGW_LOG_DIR||str|fill|conf
 CGW_NON_INTERACTIVE|0|bool|fill|env
 CGW_NO_VENV|0|bool|fill|env
 CGW_STAGED_ONLY|0|bool|fill|env
@@ -319,6 +320,17 @@ _cgw_apply_registry_defaults() {
   if [[ "${CLAUDE_GIT_NON_INTERACTIVE:-0}" == "1" ]]; then CGW_NON_INTERACTIVE=1; fi
   if [[ "${CLAUDE_GIT_NO_VENV:-0}" == "1" ]]; then CGW_NO_VENV=1; fi
   if [[ "${CLAUDE_GIT_STAGED_ONLY:-0}" == "1" ]]; then CGW_STAGED_ONLY=1; fi
+  # No-TTY detection lives here and only here (ADR-0008): a non-empty explicit value
+  # wins; otherwise no terminal on stdin means non-interactive. Scripts and cgw_confirm
+  # only read the flag, so a script can no longer miss the check.
+  # _CGW_NI_NO_TTY records that this rule (not the env) set the flag, so cgw_confirm
+  # can report a piped answer it ignores. It is not exported: a child script re-runs
+  # this rule against its own stdin.
+  _CGW_NI_NO_TTY=0
+  if [[ -z "${CGW_NON_INTERACTIVE:-}" ]] && [[ ! -t 0 ]]; then
+    CGW_NON_INTERACTIVE=1
+    _CGW_NI_NO_TTY=1
+  fi
 }
 _cgw_apply_registry_defaults
 

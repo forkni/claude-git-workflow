@@ -342,7 +342,7 @@ main() {
       --dry-run) dry_run=1 ;;
       --prune) prune=1 ;;
       --non-interactive | --yes | -y)
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         ;;
       *)
         echo "[ERROR] Unknown flag: $1" >&2
@@ -444,8 +444,11 @@ main() {
     echo "Restoring auto-stashed changes..." | tee -a "$logfile"
     if git stash pop >>"$logfile" 2>&1; then
       echo "  [OK] Auto-stashed changes restored" | tee -a "$logfile"
-    else
+    elif cgw_stopped_on_conflicts; then
       echo "  [!] Auto-stashed changes restored with conflicts (stash retained)" | tee -a "$logfile" >&2
+    else
+      echo "  [!] Auto-stashed changes NOT restored: git refused the pop (stash retained, see log)" | tee -a "$logfile" >&2
+      echo "      Restore them with: git stash pop" | tee -a "$logfile" >&2
     fi
     _sync_tree_was_stashed=0
     echo "" | tee -a "$logfile"

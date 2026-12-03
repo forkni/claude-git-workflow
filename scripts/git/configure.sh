@@ -587,6 +587,7 @@ _harness_spec() {
       ;;
     cc:summary_skill) echo "Claude skill:" ;;
     cc:summary_guardrail) echo "Claude guard:" ;;
+    cc:retire_reason) echo "git-guardrail mod" ;;
 
     agy:label) echo "Antigravity" ;;
     agy:dir) echo ".agents" ;;
@@ -616,6 +617,7 @@ _harness_spec() {
       ;;
     agy:summary_skill) echo "Antigravity:" ;;
     agy:summary_guardrail) echo "AGY guard:" ;;
+    agy:retire_reason) echo "Python git guardrail (~/.gemini/config/hooks.json)" ;;
     *) return 1 ;;
   esac
 }
@@ -689,11 +691,22 @@ _offer_harness_install() {
   local mode="local"
   [[ ${global} -eq 1 ]] && mode="global"
 
-  # The git-guardrail mod replaces the legacy Claude Code shell hook: retire it
+  # A machine-wide guardrail (the git-guardrail mod for Claude Code, the Python
+  # guardrail for Antigravity) replaces the legacy shell hook: retire it
   # (idempotent, quiet when already gone) rather than offering to install it.
-  if [[ "${host}" == "cc" && "${what}" == "guardrail" ]] && _cc_guard_mod_active; then
-    _retire_cc_guardrail "${mode}"
-    return 0
+  # A local install with any git-tracked part belongs to every clone: keep it and
+  # maintain it as if nothing superseded it (ADR-0009).
+  if [[ "${what}" == "guardrail" ]] && _guard_superseded "${host}"; then
+    local tracked=""
+    [[ "${mode}" == "local" ]] && tracked="$(_guard_tracked_install "${host}")"
+    if [[ -z "${tracked}" ]]; then
+      _retire_guardrail "${host}" "${mode}"
+      return 0
+    fi
+    echo ""
+    echo "$(_harness_spec "${host}" retire_reason) detected, but the $(_harness_spec "${host}" label) guardrail is tracked in git -- kept for every clone (ADR-0009):"
+    local _tp
+    while IFS= read -r _tp; do echo "  ${_tp}"; done <<<"${tracked}"
   fi
 
   echo ""
@@ -984,6 +997,67 @@ _cc_guard_mod_active() {
     "${HOME}/.claude/settings.json" 2>/dev/null
 }
 
+# _agy_guard_py_active
+#   True when the stdlib-Python git guardrail serves Antigravity on this
+#   machine: ~/.claude/tools/git_guardrail.py exists AND the global
+#   ~/.gemini/config/hooks.json registers a command that names it (the layout a
+#   claude-dotfiles install.ps1 deploys). Both are required, as for
+#   _cc_guard_mod_active, so a script that nothing runs cannot cost a project
+#   its only Antigravity guardrail. The registration must name the script under
+#   .claude/tools/ (forward or JSON-escaped back slashes): a stale entry for a
+#   git_guardrail.py elsewhere does not count.
+_agy_guard_py_active() {
+  [[ -f "${HOME}/.claude/tools/git_guardrail.py" ]] || return 1
+  grep -qE '\.claude[/\\]+tools[/\\]+git_guardrail\.py' "$(_harness_spec agy settings_json:global)" 2>/dev/null
+}
+
+# _guard_superseded <host>
+#   True when a machine-wide guardrail replaces the host's legacy shell hook.
+_guard_superseded() {
+  case "$1" in
+    cc) _cc_guard_mod_active ;;
+    agy) _agy_guard_py_active ;;
+    *) return 1 ;;
+  esac
+}
+
+# _guard_tracked_install <host>
+#   Query: prints the git-tracked parts of the host's local guardrail install, one
+#   per line, and returns 0 when there is at least one. A tracked install belongs to
+#   every clone, so a retire must leave all of it alone (ADR-0009). An install
+#   exists only when the adapter or the CGW registration does (as for
+#   _retire_guardrail), so a tracked project-owned .cmd shim alone, or a tracked
+#   settings file with other hooks only, is not one. A .cmd that differs from the
+#   stock CGW runner is project-owned and never a part, so it does not keep an
+#   untracked install that is left over on one machine.
+_guard_tracked_install() {
+  local host="$1" hook_dst settings_json marker p rel found=1 hook_cmd cmd_stock=""
+  hook_dst="$(_harness_spec "${host}" guardrail_dst:local)"
+  settings_json="$(_harness_spec "${host}" settings_json:local)"
+  marker="$(_guardrail_spec "${host}" marker)"
+  local registered=1
+  grep -qF -- "${marker}" "${settings_json}" 2>/dev/null && registered=0
+  [[ -f "${hook_dst}" || ${registered} -eq 0 ]] || return 1
+  hook_cmd="${hook_dst%.sh}.cmd"
+  local hooks_src
+  hooks_src="$(_resolve_template_dir hooks 2>/dev/null)" && cmd_stock="${hooks_src}/$(basename "${hook_cmd}")"
+  local -a parts=("${hook_dst}" "$(dirname "${hook_dst}")/_guardrail_core.sh")
+  # Count the .cmd unless it is on disk and provably not the stock runner: with no
+  # stock copy to compare, the safe side of ADR-0009 is to count it.
+  if [[ ! -f "${hook_cmd}" || ! -f "${cmd_stock}" ]] || _same_as_stock "${hook_cmd}" "${cmd_stock}"; then
+    parts+=("${hook_cmd}")
+  fi
+  [[ ${registered} -eq 0 ]] && parts+=("${settings_json}")
+  for p in "${parts[@]}"; do
+    rel="${p#"${PROJECT_ROOT}"/}"
+    if _is_git_tracked "${p}"; then
+      printf '%s\n' "${rel}"
+      found=0
+    fi
+  done
+  return "${found}"
+}
+
 # _unregister_guardrail <host> <json_file>
 #   Modifier, inverse of _register_guardrail: strips every command naming the
 #   host's marker from the PreToolUse array, drops entries and containers left
@@ -1002,7 +1076,8 @@ _unregister_guardrail() {
     tmp="$(mktemp)"
     jq --arg k1 "${k1}" --arg k2 "${k2}" --arg marker "${marker}" '
       .[$k1][$k2] |= (
-        map(.hooks = ((.hooks // []) | map(select((.command // "") | contains($marker) | not))))
+        (. // [])
+        | map(.hooks = ((.hooks // []) | map(select((.command // "") | contains($marker) | not))))
         | map(select(.hooks | length > 0))
       )
       | if (.[$k1][$k2] | length) == 0 then del(.[$k1][$k2]) else . end
@@ -1033,8 +1108,8 @@ for e in ptu:
     e['hooks'] = [h for h in e.get('hooks', []) if marker not in h.get('command', '')]
 ptu[:] = [e for e in ptu if e['hooks']]
 if not ptu:
-    data[k1].pop(k2, None)
-if not data[k1]:
+    data.get(k1, {}).pop(k2, None)
+if k1 in data and not data[k1]:
     data.pop(k1)
 with open(path, 'w', encoding='utf-8') as f:
     json.dump(data, f, indent=2)
@@ -1051,14 +1126,28 @@ PYEOF
   return 1
 }
 
+# _same_as_stock <file> <stock_file>
+#   True when <file> matches the CGW template copy, line endings ignored.
+_same_as_stock() {
+  [[ -f "$1" && -n "${2:-}" && -f "${2:-}" ]] &&
+    diff -q --strip-trailing-cr "$1" "$2" >/dev/null 2>&1
+}
+
+# _is_git_tracked <path>
+#   True when git tracks <path> (staged counts) under PROJECT_ROOT.
+_is_git_tracked() {
+  git -C "${PROJECT_ROOT}" ls-files --error-unmatch -- "${1#"${PROJECT_ROOT}"/}" >/dev/null 2>&1
+}
+
 # _remove_if_stock <installed_file> <stock_file>
 #   Delete <installed_file> only when it matches the CGW template copy (line
 #   endings ignored); a customised or unverifiable copy is kept with a warning.
+#   A retire never changes a file that git tracks (ADR-0009): it is left alone, quietly.
 _remove_if_stock() {
   local installed="$1" stock="${2:-}"
   [[ -f "${installed}" ]] || return 0
-  if [[ -n "${stock}" && -f "${stock}" ]] &&
-    diff -q --strip-trailing-cr "${installed}" "${stock}" >/dev/null 2>&1; then
+  _is_git_tracked "${installed}" && return 0
+  if _same_as_stock "${installed}" "${stock}"; then
     rm -f "${installed}"
     echo "  [OK] Removed legacy ${installed}"
   else
@@ -1066,24 +1155,38 @@ _remove_if_stock() {
   fi
 }
 
-# _retire_cc_guardrail <local|global>
-#   The git-guardrail mod supersedes the legacy shell hook: unregister it and
-#   remove its stock scripts instead of installing it. The adapter goes first;
+# _retire_guardrail <host> <local|global>
+#   A machine-wide guardrail (see _guard_superseded) supersedes the host's
+#   legacy shell hook: unregister it and remove its stock scripts instead of
+#   installing it. Quiet no-op when neither the adapter nor a registration is
+#   there, so a project-owned file next to it (e.g. a tracked .cmd shim) is never
+#   touched. The adapter (and its Windows .cmd runner) goes first;
 #   _guardrail_core.sh follows only when nothing left in the directory sources it.
-_retire_cc_guardrail() {
-  local install_mode="${1:-local}"
-  local hook_dst settings_json hook_dir hooks_src="" f
-  hook_dst="$(_harness_spec cc "guardrail_dst:${install_mode}")"
-  settings_json="$(_harness_spec cc "settings_json:${install_mode}")"
+_retire_guardrail() {
+  local host="$1" install_mode="${2:-local}"
+  local hook_dst settings_json hook_dir hooks_src="" marker f
+  hook_dst="$(_harness_spec "${host}" "guardrail_dst:${install_mode}")"
+  settings_json="$(_harness_spec "${host}" "settings_json:${install_mode}")"
+  marker="$(_guardrail_spec "${host}" marker)"
   hook_dir="$(dirname "${hook_dst}")"
   hooks_src="$(_resolve_template_dir hooks 2>/dev/null)" || hooks_src=""
 
-  [[ -f "${hook_dst}" ]] || grep -qF -- "cc-block-dangerous-git" "${settings_json}" 2>/dev/null || return 0
+  [[ -f "${hook_dst}" ]] || grep -qF -- "${marker}" "${settings_json}" 2>/dev/null || return 0
 
   echo ""
-  echo "git-guardrail mod detected -- retiring the legacy Claude Code guardrail..."
-  _unregister_guardrail cc "${settings_json}" || return 1
-  _remove_if_stock "${hook_dst}" "${hooks_src:+${hooks_src}/cc-block-dangerous-git.sh}"
+  echo "$(_harness_spec "${host}" retire_reason) detected -- retiring the legacy $(_harness_spec "${host}" label) guardrail..."
+  _unregister_guardrail "${host}" "${settings_json}" || return 1
+  # Antigravity's project hooks.json exists only for the CGW guardrail: drop it
+  # once the retire leaves it empty. Claude Code's settings.json is never removed.
+  if [[ "${host}" == "agy" && "${install_mode}" == "local" && -f "${settings_json}" ]] &&
+    [[ "$(tr -d '[:space:]' <"${settings_json}" 2>/dev/null)" == "{}" ]]; then
+    rm -f "${settings_json}"
+    echo "  [OK] Removed ${settings_json} (empty after the retire)"
+  fi
+  _remove_if_stock "${hook_dst}" "${hooks_src:+${hooks_src}/$(basename "${hook_dst}")}"
+  if [[ -f "${hook_dst%.sh}.cmd" ]]; then
+    _remove_if_stock "${hook_dst%.sh}.cmd" "${hooks_src:+${hooks_src}/$(basename "${hook_dst%.sh}").cmd}"
+  fi
   if [[ -f "${hook_dir}/_guardrail_core.sh" ]]; then
     for f in "${hook_dir}"/*; do
       [[ "${f}" == "${hook_dir}/_guardrail_core.sh" || ! -f "${f}" ]] && continue
@@ -1627,6 +1730,14 @@ _print_summary() {
         break
       fi
     done
+    # A retire can keep a customised adapter whose registration it removed: that
+    # file does not make the legacy guardrail installed. A tracked install is kept
+    # and maintained (ADR-0009), so it is reported as installed below.
+    if _guard_superseded "${_host}" && ! _guard_tracked_install "${_host}" >/dev/null; then
+      printf '  %-16ssuperseded by the %s\n' "$(_harness_spec "${_host}" summary_guardrail)" \
+        "$(_harness_spec "${_host}" retire_reason)"
+      continue
+    fi
     for _mode in local global; do
       [[ "${_mode}" == "global" && ${global_skill} -eq 0 ]] && continue
       if [[ -f "$(_harness_spec "${_host}" "guardrail_dst:${_mode}")" ]]; then
@@ -1679,7 +1790,7 @@ main() {
         ;;
       --non-interactive)
         non_interactive=1
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         ;;
       --reconfigure) reconfigure=1 ;;
       --overwrite-hooks) overwrite_hooks=1 ;;

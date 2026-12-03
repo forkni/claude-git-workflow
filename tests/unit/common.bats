@@ -105,6 +105,100 @@ setup() {
   [[ "${logfile}" =~ myscript_[0-9]{8}_[0-9]{6}\.log$ ]]
 }
 
+# CGW_LOG_DIR moves the logs out of the project, so a linked worktree does not
+# get a logs/ folder of its own.
+@test "init_logging() with an absolute CGW_LOG_DIR creates it and writes nothing to logs/" {
+  local root="${BATS_TEST_TMPDIR}/proj" dir="${BATS_TEST_TMPDIR}/shared/cgw logs"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="${dir}/" init_logging "test_script"
+  [ -d "${dir}" ]
+  [ ! -e "${root}/logs" ]
+  [[ "${logfile}" == "${dir}/test_script_"*.log ]]
+  [[ "${reportfile}" == "${dir}/test_script_analysis_"*.log ]]
+}
+
+@test "init_logging() takes a relative CGW_LOG_DIR from PROJECT_ROOT" {
+  local root="${BATS_TEST_TMPDIR}/proj"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="../wt-logs" init_logging "test_script"
+  [ -d "${BATS_TEST_TMPDIR}/wt-logs" ]
+  [ ! -e "${root}/logs" ]
+  [[ "${logfile}" == "${root}/../wt-logs/test_script_"*.log ]]
+}
+
+@test "cgw_log_dir: empty CGW_LOG_DIR keeps logs/ in the project root" {
+  PROJECT_ROOT="/p" CGW_LOG_DIR="" run cgw_log_dir
+  [ "${output}" = "/p/logs" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="C:/shared/logs" run cgw_log_dir
+  [ "${output}" = "C:/shared/logs" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR='D:\shared\logs' run cgw_log_dir
+  [ "${output}" = 'D:\shared\logs' ]
+}
+
+@test "CGW_LOG_DIR in .cgw.conf reaches init_logging; the environment wins" {
+  local root="${BATS_TEST_TMPDIR}/confproj"
+  mkdir -p "${root}"
+  git -C "${root}" init --quiet
+  echo "CGW_LOG_DIR=\"${BATS_TEST_TMPDIR}/from-conf\"" >"${root}/.cgw.conf"
+  run bash -c "
+    cd '${root}'
+    unset CGW_LOG_DIR PROJECT_ROOT
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging t && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"${BATS_TEST_TMPDIR}/from-conf/t_"*.log ]]
+  [ ! -e "${root}/logs" ]
+  run bash -c "
+    cd '${root}'
+    unset PROJECT_ROOT
+    export CGW_LOG_DIR='${BATS_TEST_TMPDIR}/from-env'
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging t && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"${BATS_TEST_TMPDIR}/from-env/t_"*.log ]]
+}
+
+@test "cgw_log_dir keeps a root folder and expands a leading ~/" {
+  PROJECT_ROOT="/p" CGW_LOG_DIR="C:/" run cgw_log_dir
+  [ "${output}" = "C:/" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="/" run cgw_log_dir
+  [ "${output}" = "/" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="/x//" run cgw_log_dir
+  [ "${output}" = "/x" ]
+  HOME="/home/u" PROJECT_ROOT="/p" CGW_LOG_DIR="~/cgw-logs" run cgw_log_dir
+  [ "${output}" = "/home/u/cgw-logs" ]
+}
+
+# A shared CGW_LOG_DIR serves several worktrees: two runs in the same second
+# must not write the same file.
+@test "init_logging() with CGW_LOG_DIR adds the PID to the file names" {
+  local root="${BATS_TEST_TMPDIR}/proj" dir="${BATS_TEST_TMPDIR}/pid-logs"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="${dir}" init_logging "s"
+  [[ "${logfile}" == "${dir}/s_"*"_$$.log" ]]
+  [[ "${reportfile}" == "${dir}/s_analysis_"*"_$$.log" ]]
+}
+
+@test "init_logging() falls back to logs/ with a warning when CGW_LOG_DIR cannot be made" {
+  local root="${BATS_TEST_TMPDIR}/proj"
+  mkdir -p "${root}"
+  : >"${BATS_TEST_TMPDIR}/a-file"
+  run bash -c "
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${root}'
+    export CGW_LOG_DIR='${BATS_TEST_TMPDIR}/a-file/sub'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging s && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"[WARN] cannot create CGW_LOG_DIR"* ]]
+  [[ "${output}" == *"${root}/logs/s_"*.log ]]
+  [ -d "${root}/logs" ]
+}
+
 # ── get_lint_exclusions() ─────────────────────────────────────────────────────
 
 @test "get_lint_exclusions() copies CGW_LINT_EXCLUDES to RUFF_CHECK_EXCLUDE" {
@@ -853,6 +947,67 @@ UU b.py
   [ "${status}" -eq 1 ]
 }
 
+# Regression: the subject split ran before leading blank lines were dropped, so
+# $'\nfix: a' got an empty subject. Git strips leading blank lines on commit.
+@test "cgw_validate_commit_message skips leading blank and whitespace-only lines" {
+  run cgw_validate_commit_message $'\nfix: a'
+  [ "${status}" -eq 0 ]
+  run cgw_validate_commit_message $'\n \r\n\t\nfix: a'
+  [ "${status}" -eq 0 ]
+}
+
+@test "cgw_validate_commit_message keeps leading spaces on the subject line" {
+  run cgw_validate_commit_message $'\n  fix: a'
+  [ "${status}" -eq 1 ]
+}
+
+# The subjects `git commit --fixup` / `--squash` / `--fixup=amend:` write, which
+# rebase_safe.sh --autosquash needs. They were rejected as non-conventional.
+@test "cgw_validate_commit_message accepts fixup!, squash! and amend! before a valid subject" {
+  local msg
+  for msg in "fixup! fix: a" "squash! feat(api): b" "amend! docs!: c" \
+    "fixup! fixup! fix: a" "squash! fixup! amend! chore: d" $'fixup! fix: a\n\nbody'; do
+    run cgw_validate_commit_message "${msg}"
+    [ "${status}" -eq 0 ] || { echo "rejected: ${msg}"; false; }
+  done
+}
+
+@test "cgw_validate_commit_message rejects an autosquash marker before an invalid subject" {
+  local msg
+  for msg in "fixup! wip: a" "fixup! add a thing" "fixup! " "fixup!" "fixup!fix: a" \
+    "Fixup! fix: a" "fixup!  fix: a" "drop! fix: a" " fixup! fix: a"; do
+    run cgw_validate_commit_message "${msg}"
+    [ "${status}" -eq 1 ] || { echo "accepted: ${msg}"; false; }
+  done
+}
+
+@test "cgw_validate_commit_message: a fixup! subject keeps the CGW_EXTRA_PREFIXES types" {
+  run bash -c "
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    export CGW_EXTRA_PREFIXES='cuda'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    cgw_validate_commit_message 'fixup! cuda: add kernel'
+  "
+  [ "${status}" -eq 0 ]
+}
+
+@test "cgw_is_autosquash_subject matches only a leading marker on the subject line" {
+  local msg
+  for msg in "fixup! fix: a" "squash! x" "amend! fix: a" $'\nfixup! fix: a'; do
+    run cgw_is_autosquash_subject "${msg}"
+    [ "${status}" -eq 0 ] || { echo "not matched: ${msg}"; false; }
+  done
+  for msg in "fix: a" "fix: fixup! a" $'fix: a\n\nfixup! b' "fixup!fix: a"; do
+    run cgw_is_autosquash_subject "${msg}"
+    [ "${status}" -eq 1 ] || { echo "matched: ${msg}"; false; }
+  done
+}
+
+@test "cgw_commit_subject_length measures a fixup! subject without the markers" {
+  run cgw_commit_subject_length "fixup! fixup! fix: abcde" prefixed
+  [ "${output}" = "5" ]
+}
+
 # Regression: the bare "type:" pattern rejected valid conventional-commits
 # scoped prefixes (fix(pyccsl):) with a generic warning; agents then grepped
 # the wrapper source for the regex and stripped the scope to get through.
@@ -1146,15 +1301,15 @@ UU b.py
   git checkout HEAD -- README.md
 }
 
-@test "cgw_require_clean_tree: --on-dirty confirm-stash aborts when non-interactive refuses" {
+@test "cgw_require_clean_tree: --on-dirty confirm-stash aborts when the user answers no" {
   cd "${TEST_REPO_DIR}"
   echo "dirty" >> README.md
-  # Simulate non-interactive denial by running with a mock or echo "n" | ...
-  # When input is empty in interactive mode without accept policy, or echo n:
+  # A typed "n" at a forced prompt (CGW_NON_INTERACTIVE=0): with no TTY and no flag the
+  # prompt would take its accept policy and stash instead (ADR-0008).
   run bash -c "
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
     cd '${TEST_REPO_DIR}'
-    echo 'n' | cgw_require_clean_tree --on-dirty confirm-stash --reason 'sync test'
+    echo 'n' | CGW_NON_INTERACTIVE=0 cgw_require_clean_tree --on-dirty confirm-stash --reason 'sync test'
   "
   git checkout HEAD -- README.md
   [ "${status}" -eq 1 ]
@@ -1335,6 +1490,27 @@ UU b.py
 
 @test "cgw_commit_subject_length: whole measures the first line only" {
   run cgw_commit_subject_length $'abcde\nsecond line' whole
+  [ "${output}" = "5" ]
+}
+
+@test "cgw_commit_subject: a whitespace-only message gives an empty subject" {
+  run cgw_commit_subject $'\n   '
+  [ "${output}" = "" ]
+  run cgw_commit_subject "   "
+  [ "${output}" = "" ]
+}
+
+@test "cgw_commit_subject: trims trailing whitespace and a CR, keeps leading spaces" {
+  run cgw_commit_subject $'\r\nfix: abcde \r\n\r\nbody'
+  [ "${output}" = "fix: abcde" ]
+  run cgw_commit_subject $'  fix: a'
+  [ "${output}" = "  fix: a" ]
+}
+
+@test "cgw_commit_subject_length: skips leading blank lines" {
+  run cgw_commit_subject_length $'\n\nfix: abcde\n\nbody' prefixed
+  [ "${output}" = "5" ]
+  run cgw_commit_subject_length $'\n \nabcde' whole
   [ "${output}" = "5" ]
 }
 
@@ -2596,11 +2772,124 @@ extend-exclude = ["gen"]
 
 # ── cgw_confirm() ─────────────────────────────────────────────────────────────
 
+# ADR-0008 regression: with stdin closed and no flag, cgw_confirm read EOF and returned 1
+# for every policy (accept, abort, literal-token accept): a silent no-op.
+_confirm_no_tty() {
+  run --separate-stderr bash -c "
+    unset CGW_NON_INTERACTIVE CLAUDE_GIT_NON_INTERACTIVE
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    cgw_confirm 'Do X?' $*
+  " </dev/null
+}
+
+@test "cgw_confirm: no TTY, no flag, policy accept returns 0" {
+  _confirm_no_tty --non-interactive accept
+  [ "${status}" -eq 0 ]
+}
+
+@test "cgw_confirm: no TTY, no flag, policy abort exits 1 with the non-interactive message" {
+  _confirm_no_tty --non-interactive abort
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"[!] non-interactive: 'Do X?' requires confirmation"* ]]
+}
+
+@test "cgw_confirm: no TTY, no flag, literal-token accept returns 0" {
+  _confirm_no_tty --literal-token ROLLBACK --non-interactive accept
+  [ "${status}" -eq 0 ]
+}
+
+@test "cgw_confirm: no TTY, no flag, policy deny returns 1" {
+  _confirm_no_tty --non-interactive deny
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" != *"[WARN]"* ]]
+}
+
+@test "cgw_confirm: forced prompts (CGW_NON_INTERACTIVE=0) warn on EOF and return 1" {
+  run --separate-stderr bash -c "
+    export CGW_NON_INTERACTIVE=0
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    cgw_confirm 'Do X?' --default yes --non-interactive accept
+  " </dev/null
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"[WARN] no answer on stdin (not a terminal) -- treated as no"* ]]
+}
+
+# A piped answer is ignored when the no-TTY rule set the flag; cgw_confirm says so
+# on stderr. Agent shells (stdin on /dev/null) and an env-set flag stay silent.
+# The answer is piped into the bash process itself, so _config.sh sees the pipe
+# when it is sourced, as in a real run (and the bats terminal does not leak in).
+# $1 = "" (CGW_NON_INTERACTIVE unset), "1" (set in the env) or "flag" (the
+# script's --non-interactive flag, via cgw_set_non_interactive); the rest =
+# cgw_confirm options.
+_pipe_answer_into_bash() {
+  printf 'no\n' | bash -c "$1"
+}
+
+_confirm_piped() {
+  local ni="$1"
+  shift
+  run --separate-stderr _pipe_answer_into_bash "
+    unset CGW_NON_INTERACTIVE CLAUDE_GIT_NON_INTERACTIVE
+    [[ '${ni}' == 1 ]] && export CGW_NON_INTERACTIVE=1
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    [[ '${ni}' == flag ]] && cgw_set_non_interactive
+    cgw_confirm 'Do X?' $*
+  "
+}
+
+@test "cgw_confirm: piped answer with no TTY, accept policy, prints the ignored notice" {
+  _confirm_piped "" --non-interactive accept
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"[INFO] stdin is not a terminal: piped answer ignored, proceeding (Do X?)"* ]]
+  [[ "${stderr}" == *"CGW_NON_INTERACTIVE=0"* ]]
+}
+
+@test "cgw_confirm: piped answer with no TTY, deny policy, prints the declined notice" {
+  _confirm_piped "" --non-interactive deny
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"[INFO] stdin is not a terminal: piped answer ignored, declined (Do X?)"* ]]
+}
+
+@test "cgw_confirm: stdin on /dev/null with no TTY prints no notice (agent shells)" {
+  _confirm_no_tty --non-interactive accept
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"piped answer ignored"* ]]
+}
+
+@test "cgw_confirm: piped answer with CGW_NON_INTERACTIVE=1 from the env prints no notice" {
+  _confirm_piped 1 --non-interactive accept
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"piped answer ignored"* ]]
+}
+
+# stdin in `while read ...; do <script> --yes; done < list` is loop data: an
+# explicit flag is as quiet as the env value.
+@test "cgw_confirm: piped answer with an explicit --non-interactive flag prints no notice" {
+  _confirm_piped flag --non-interactive accept
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" != *"piped answer ignored"* ]]
+}
+
+@test "flag parsers turn on non-interactive mode only through cgw_set_non_interactive" {
+  run grep -n -E '(^[[:space:]]*|\)[[:space:]]+)CGW_NON_INTERACTIVE=1([[:space:]]*;;|[[:space:]]*$)' \
+    "${CGW_PROJECT_ROOT}"/scripts/git/*.sh
+  # _config.sh (legacy env mapping, no-TTY rule) and the helper itself are the only ones.
+  [[ "$(printf '%s\n' "${output}" | grep -v -e '/_config.sh:' -e '/_common.sh:')" == "" ]]
+}
+
+@test "no-TTY detection lives only in _config.sh (ADR-0008)" {
+  run grep -l -e '! -t 0' -e '-t 0 \]\]' "${CGW_PROJECT_ROOT}"/scripts/git/*.sh
+  [ "${output}" == "${CGW_PROJECT_ROOT}/scripts/git/_config.sh" ]
+}
+
 @test "cgw_confirm: 'yes' returns 0" {
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'yes' | cgw_confirm 'Continue?'
+    echo 'yes' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 0 ]
 }
@@ -2609,7 +2898,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'no' | cgw_confirm 'Continue?'
+    echo 'no' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 1 ]
 }
@@ -2618,7 +2907,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'y' | cgw_confirm 'Continue?'
+    echo 'y' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 0 ]
 }
@@ -2627,7 +2916,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'Y' | cgw_confirm 'Continue?'
+    echo 'Y' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 0 ]
 }
@@ -2636,7 +2925,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'YES' | cgw_confirm 'Continue?'
+    echo 'YES' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 0 ]
 }
@@ -2645,7 +2934,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'Yes' | cgw_confirm 'Continue?'
+    echo 'Yes' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 0 ]
 }
@@ -2654,7 +2943,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'n' | cgw_confirm 'Continue?'
+    echo 'n' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 1 ]
 }
@@ -2663,7 +2952,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'N' | cgw_confirm 'Continue?'
+    echo 'N' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 1 ]
 }
@@ -2672,7 +2961,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'NO' | cgw_confirm 'Continue?'
+    echo 'NO' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?'
   "
   [ "${status}" -eq 1 ]
 }
@@ -2681,7 +2970,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'maybe' | cgw_confirm 'Continue?' --default yes
+    echo 'maybe' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?' --default yes
   "
   [ "${status}" -eq 0 ]
 }
@@ -2690,7 +2979,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'maybe' | cgw_confirm 'Continue?' --default no
+    echo 'maybe' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?' --default no
   "
   [ "${status}" -eq 1 ]
 }
@@ -2699,7 +2988,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo '' | cgw_confirm 'Continue?' --default yes
+    echo '' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?' --default yes
   "
   [ "${status}" -eq 0 ]
 }
@@ -2708,7 +2997,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo '' | cgw_confirm 'Continue?' --default no
+    echo '' | CGW_NON_INTERACTIVE=0 cgw_confirm 'Continue?' --default no
   "
   [ "${status}" -eq 1 ]
 }
@@ -2717,7 +3006,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'FORCE' | cgw_confirm \"Type 'FORCE' to confirm\" --literal-token FORCE
+    echo 'FORCE' | CGW_NON_INTERACTIVE=0 cgw_confirm \"Type 'FORCE' to confirm\" --literal-token FORCE
   "
   [ "${status}" -eq 0 ]
 }
@@ -2726,7 +3015,7 @@ extend-exclude = ["gen"]
   run bash -c "
     export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
-    echo 'force' | cgw_confirm \"Type 'FORCE' to confirm\" --literal-token FORCE
+    echo 'force' | CGW_NON_INTERACTIVE=0 cgw_confirm \"Type 'FORCE' to confirm\" --literal-token FORCE
   "
   [ "${status}" -eq 1 ]
 }

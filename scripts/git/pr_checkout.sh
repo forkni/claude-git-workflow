@@ -41,8 +41,7 @@ main() {
   local dry_run=0
   local non_interactive=0
 
-  # Auto-detect non-interactive mode when no TTY (matches create_pr.sh)
-  [[ ! -t 0 ]] && CGW_NON_INTERACTIVE=1
+  # No TTY on stdin already set CGW_NON_INTERACTIVE=1 in _config.sh (ADR-0008).
   [[ "${CGW_NON_INTERACTIVE:-0}" == "1" ]] && non_interactive=1
 
   while [[ $# -gt 0 ]]; do
@@ -91,7 +90,7 @@ main() {
       --dry-run) dry_run=1 ;;
       --non-interactive)
         non_interactive=1
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         ;;
       -*)
         err "Unknown flag: $1"

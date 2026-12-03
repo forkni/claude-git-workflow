@@ -92,6 +92,7 @@ _usage() {
   echo ""
   echo "Environment:"
   echo "  CGW_NON_INTERACTIVE=1   Same as --non-interactive"
+  echo "  CGW_NON_INTERACTIVE=0   Read answers from stdin (piped answers are ignored otherwise)"
 }
 
 # [2/6] Record the current branch in _cp_original_branch and check out the target.
@@ -209,6 +210,9 @@ _step_partial_pick() {
       _cp_return_to_original "${original_branch}"
       return 1
     fi
+    if _cp_report_if_refused "${original_branch}"; then
+      return 1
+    fi
     echo "" | tee -a "$logfile"
     err_tee "[FAIL] Partial cherry-pick hit conflicts -- aborting, nothing applied"
     err_tee "  A partial pick has no conflict hand-over: run a full pick (its conflict"
@@ -272,6 +276,26 @@ _step_partial_pick() {
   return 0
 }
 
+# A failed pick that left no CHERRY_PICK_HEAD, no conflict and no change to the index
+# or tracked files was refused by git before it applied anything (an untracked file in
+# the way, for example). That is neither a conflict nor an empty pick, and there is
+# nothing to abort or reset. A --no-commit pick never writes CHERRY_PICK_HEAD, and with
+# rerere.autoUpdate its conflicts leave no unmerged entry, so the tree must also match
+# HEAD (pre-op validation guaranteed it clean) before the failure counts as a refusal.
+# Returns 0 after reporting a refusal, 1 when the failure is something else.
+#   _cp_report_if_refused <original_branch>
+_cp_report_if_refused() {
+  git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1 && return 1
+  cgw_stopped_on_conflicts && return 1
+  git diff --quiet HEAD -- 2>/dev/null || return 1
+  echo "" | tee -a "$logfile"
+  err_tee "[FAIL] CHERRY-PICK REFUSED: git stopped before applying anything (see the error above)"
+  err_tee "  Nothing was applied. Fix what git reports above (for example, move or commit"
+  err_tee "  the files it names), then pick again."
+  _cp_return_to_original "$1"
+  return 0
+}
+
 # [6/6] Full pick: cherry-pick the whole commit. Returns 1 on every non-success
 # path, including the paused conflict hand-over (the EXIT trap is disarmed there).
 #   _step_full_pick <commit_hash> <original_branch> <tgt_branch> <record_origin 0|1> <backup_tag>
@@ -291,6 +315,9 @@ _step_full_pick() {
     # Detect redundant/empty cherry-pick (commit was already applied on this branch)
     local unmerged_count
     unmerged_count=$(git status --porcelain | grep -cE '^(U.|.U|AA|DD)' || true)
+    if _cp_report_if_refused "${original_branch}"; then
+      return 1
+    fi
     if git diff --cached --quiet && [[ ${unmerged_count} -eq 0 ]]; then
       err_tee "[FAIL] Commit ${commit_hash} produces no changes on ${tgt_branch} (already applied?)"
       git cherry-pick --abort 2>/dev/null || git reset --hard HEAD 2>/dev/null || true
@@ -367,7 +394,7 @@ main() {
         ;;
       --non-interactive)
         non_interactive=1
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         ;;
       --dry-run) dry_run=1 ;;
       --no-x) record_origin=0 ;;

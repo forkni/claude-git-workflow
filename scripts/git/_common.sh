@@ -12,7 +12,7 @@
 # Available Functions:
 #   err()                   - Print error message to STDERR
 #   get_timestamp()         - Sets $timestamp variable (yyyyMMdd_HHmmss)
-#   init_logging()          - Sets $logfile, $reportfile; creates logs/ dir
+#   init_logging()          - Sets $logfile, $reportfile; creates the log dir (cgw_log_dir)
 #   get_lint_exclusions()   - Sets RUFF_CHECK_EXCLUDE / RUFF_FORMAT_EXCLUDE from CGW config
 #   get_python_path()       - Sets PYTHON_BIN and PYTHON_EXT (cross-platform venv detection)
 #   log_message()           - Logs message to console and file
@@ -28,9 +28,11 @@
 #   cgw_is_local_file()     - Return 0 if path matches any local-only entry (reads CGW_LOCAL_FILES)
 #   cgw_filter_local_files() - Filter stdin/args paths; echoes matches; returns 0 if any match
 #   cgw_classify_conflicts() - Parse git status into 8 conflict-category arrays; sets CGW_CONFLICT_TOTAL [_lib_conflict.sh]
+#   cgw_stopped_on_conflicts()  - 0 if the last merge/pick/pop stopped on conflicts, 1 if git refused [_lib_conflict.sh]
 #   cgw_resolve_safe_conflicts() - Auto-resolve DU/DD, emit halt messages; sets CGW_CONFLICT_STATE [_lib_conflict.sh]
 #   cgw_print_conflict_summary() - Print categorised file list from last cgw_classify_conflicts call [_lib_conflict.sh]
 #   cgw_confirm()               - Unified confirmation prompt; handles NI mode, literal tokens, defaults
+#   cgw_commit_subject()        - Echo the subject git would store (leading blank lines dropped)
 #   cgw_same_text_ignoring_cr() - 0 when two files differ at most in CRLF vs LF line endings
 #   cgw_default_branch()        - Echo the repo's default branch (origin/HEAD, falls back to CGW_TARGET_BRANCH) [_lib_remote.sh]
 #   cgw_require_gh()            - Verify gh CLI is installed and authenticated; prints [ERROR] and returns 1 on failure [_lib_remote.sh]
@@ -86,12 +88,52 @@ get_timestamp() {
   timestamp=$(date +%Y%m%d_%H%M%S)
 }
 
+# cgw_log_dir
+#   Prints the folder init_logging writes to. Empty CGW_LOG_DIR: logs/ in the
+#   project root, as before the setting existed. Set: that folder. An absolute
+#   path (/x, C:/x, C:\x) is used as written; a relative one is taken from
+#   PROJECT_ROOT. A folder outside the project keeps each linked worktree free
+#   of a logs/ folder of its own. No output besides the path.
+#   A leading ~/ is expanded to $HOME (.cgw.conf values are read literally).
+#   Trailing slashes are dropped, but a root (/, C:/, C:\) is kept as it is.
+cgw_log_dir() {
+  local dir="${CGW_LOG_DIR:-}"
+  if [[ -z "${dir}" ]]; then
+    printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+    return 0
+  fi
+  [[ "${dir}" == "~" || "${dir}" == "~/"* ]] && dir="${HOME}${dir#\~}"
+  local root_re='^(/|[A-Za-z]:[/\\])$'
+  while [[ "${dir}" == */ && ! "${dir}" =~ ${root_re} ]]; do
+    dir="${dir%/}"
+  done
+  if [[ "${dir}" == /* || "${dir}" =~ ^[A-Za-z]:[/\\] ]]; then
+    printf '%s\n' "${dir}"
+  else
+    printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}${dir}"
+  fi
+}
+
 init_logging() {
   local script_name="$1"
   # Use PROJECT_ROOT for an absolute path so logs land in the right place
   # even when the script is invoked from a subdirectory. PROJECT_ROOT is set
   # by _config.sh before any script calls init_logging.
-  local log_dir="${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+  local log_dir
+  log_dir="$(cgw_log_dir)"
+
+  # A shared CGW_LOG_DIR serves several worktrees, so two runs can start in the
+  # same second: the PID keeps their file names apart. A folder that cannot be
+  # made falls back to logs/ in the project root, with a warning.
+  local suffix=""
+  if [[ -n "${CGW_LOG_DIR:-}" ]]; then
+    suffix="_$$"
+    if [[ ! -d "${log_dir}" ]] && ! mkdir -p "${log_dir}" 2>/dev/null; then
+      printf '[WARN] cannot create CGW_LOG_DIR %s; logging to logs/ in the project root\n' "${log_dir}" >&2
+      log_dir="${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+      suffix=""
+    fi
+  fi
 
   if [[ ! -d "${log_dir}" ]]; then
     mkdir -p "${log_dir}"
@@ -100,9 +142,9 @@ init_logging() {
   get_timestamp
 
   # shellcheck disable=SC2034
-  logfile="${log_dir}/${script_name}_${timestamp}.log"
+  logfile="${log_dir}/${script_name}_${timestamp}${suffix}.log"
   # shellcheck disable=SC2034
-  reportfile="${log_dir}/${script_name}_analysis_${timestamp}.log"
+  reportfile="${log_dir}/${script_name}_analysis_${timestamp}${suffix}.log"
 }
 
 get_lint_exclusions() {
@@ -716,17 +758,59 @@ source "$(dirname "${BASH_SOURCE[0]}")/_lib_lint.sh" || {
 #   Returns 0 if the first line of msg matches ^(<CGW_ALL_PREFIXES>): grammar,
 #   1 otherwise. Only the subject line counts: grep over the whole message
 #   accepted "Some subject\n\nfix: ..." because a body line had the prefix.
+#   Leading autosquash markers ("fixup! ", "squash! ", "amend! ") are removed
+#   first, so "fixup! fix: x" passes and "fixup! wip" does not.
 #   Pure predicate — no stdout/stderr output. Caller owns all user-facing
 #   messages and merge-commit skipping (parent-count check).
 
+# cgw_commit_subject <msg>
+#   Prints the subject line git would store: leading lines that hold only
+#   whitespace (CR included) are dropped first, as git's default cleanup does,
+#   then the first remaining line, with its trailing whitespace (a CR included)
+#   trimmed, as git's stripspace does. A message of only whitespace gives an empty
+#   subject. Leading spaces on the subject line itself stay, because git keeps them.
+#   Splitting first gave $'\nfix: a' an empty subject.
+cgw_commit_subject() {
+  local msg="$1" line
+  while [[ "${msg}" == *$'\n'* ]]; do
+    line="${msg%%$'\n'*}"
+    [[ "${line}" =~ ^[[:space:]]*$ ]] || break
+    msg="${msg#*$'\n'}"
+  done
+  line="${msg%%$'\n'*}"
+  printf '%s\n' "${line%"${line##*[![:space:]]}"}"
+}
+
 cgw_validate_commit_message() {
-  local subject="${1%%$'\n'*}"
+  local subject
+  subject="$(cgw_commit_subject "$1")"
+  # An autosquash subject ("fixup! <subject>", "squash! ...", "amend! ...",
+  # also nested as "fixup! fixup! ...") is what `git commit --fixup` writes
+  # and what `rebase_safe.sh --autosquash` folds away. The markers are
+  # removed, and the rest must still be a valid subject.
+  local marker_re='^(fixup|squash|amend)! (.*)$'
+  while [[ "${subject}" =~ ${marker_re} ]]; do
+    subject="${BASH_REMATCH[2]}"
+  done
   # Conventional-commits prefix with an optional scope and optional breaking-
   # change marker: "type:", "type(scope):", "type!:", "type(scope)!:". The
   # bare "type:"-only pattern rejected valid scoped prefixes (fix(pyccsl):)
   # with a generic warning, sending agents into the wrapper source to find
   # this regex and then stripping the scope to get through.
   printf '%s\n' "${subject}" | grep -qE "^(${CGW_ALL_PREFIXES})(\([A-Za-z0-9._/-]+\))?!?:"
+}
+
+# cgw_is_autosquash_subject <msg>
+#   Returns 0 if the subject line of <msg> starts with an autosquash marker
+#   ("fixup! ", "squash! " or "amend! "), 1 otherwise. Pure predicate, no
+#   output. hooks/pre-push uses it to keep such commits off a guarded branch:
+#   the grammar accepts them so that commit_enhanced.sh can make them, but
+#   they are meant to be squashed before they reach the source, target or a
+#   protected branch.
+cgw_is_autosquash_subject() {
+  local subject marker_re='^(fixup|squash|amend)! '
+  subject="$(cgw_commit_subject "$1")"
+  [[ "${subject}" =~ ${marker_re} ]]
 }
 
 # cgw_branch_matches_freeform_glob <branch>
@@ -862,7 +946,8 @@ cgw_check_commit_message() {
 #               Y") and there is no "type:" prefix to strip.
 cgw_commit_subject_length() {
   local msg="$1" scope="$2"
-  local subject="${msg%%$'\n'*}"
+  local subject
+  subject="$(cgw_commit_subject "${msg}")"
   if [[ "${scope}" == "prefixed" ]]; then
     subject="${subject#*:}"
     subject="${subject# }"
@@ -940,14 +1025,29 @@ cgw_run_staged_checks() {
 #
 #   --default yes|no         Empty or unrecognized input maps to yes/no; omit for no default.
 #   --literal-token TOKEN    Require exact uppercase token (e.g. FORCE, ROLLBACK). Case-sensitive.
-#   --non-interactive <pol>  Policy when CGW_NON_INTERACTIVE=1 (callers set from --non-interactive flag
-#                            or [[ ! -t 0 ]] check):
+#   --non-interactive <pol>  Policy when CGW_NON_INTERACTIVE=1 (resolved by _config.sh: the
+#                            --non-interactive flag, the env, or no TTY on stdin -- ADR-0008):
 #                              abort  (default) — exit 1 with error message
-#                              accept            — return 0 silently
-#                              deny              — return 1 silently
+#                              accept            — return 0
+#                              deny              — return 1
+#                            accept/deny are silent, except when the no-TTY rule set the
+#                            flag and stdin is a pipe or file: then one [INFO] line on
+#                            stderr says the piped answer was ignored.
 #
 #   Standard mode accepts case-insensitive y/yes (→ 0) and n/no (→ 1).
 #   Unrecognized input falls back to --default (deny if no default set).
+
+# cgw_set_non_interactive
+#   The one way a script's --non-interactive / --yes / -y flag turns on
+#   non-interactive mode. Besides CGW_NON_INTERACTIVE=1 it clears _CGW_NI_NO_TTY,
+#   so an explicit flag is as quiet as CGW_NON_INTERACTIVE=1 from the environment:
+#   cgw_confirm reports an ignored piped answer only when nothing explicit chose
+#   non-interactive mode (stdin in `while read ...; do <script> --yes; done < list`
+#   is loop data, not answers).
+cgw_set_non_interactive() {
+  CGW_NON_INTERACTIVE=1
+  _CGW_NI_NO_TTY=0
+}
 
 cgw_confirm() {
   local prompt="$1"
@@ -977,8 +1077,22 @@ cgw_confirm() {
     esac
   done
 
-  # Non-interactive: env var (set by callers from --non-interactive flag or [[ ! -t 0 ]] check)
+  # Non-interactive: resolved by _config.sh (--non-interactive flag, env, or no TTY; ADR-0008).
+  # cgw_confirm never tests the TTY itself.
   if [[ "${CGW_NON_INTERACTIVE:-0}" == "1" ]]; then
+    # The no-TTY rule set the flag and stdin holds piped or file input: that input
+    # may be an answer, and it is ignored. Say so. Agent shells (stdin on /dev/null)
+    # and an explicit env value stay silent.
+    if [[ "${_CGW_NI_NO_TTY:-0}" == "1" ]] && [[ -p /dev/stdin || -f /dev/stdin ]]; then
+      local outcome=""
+      case "${ni_policy}" in
+        accept) outcome="proceeding" ;;
+        deny) outcome="declined" ;;
+      esac
+      if [[ -n "${outcome}" ]]; then
+        echo "[INFO] stdin is not a terminal: piped answer ignored, ${outcome} (${prompt}) -- set CGW_NON_INTERACTIVE=0 to answer from stdin" >&2
+      fi
+    fi
     case "${ni_policy}" in
       accept) return 0 ;;
       deny) return 1 ;;
@@ -989,9 +1103,15 @@ cgw_confirm() {
     esac
   fi
 
-  # Interactive prompt
+  # Interactive prompt. EOF with no answer (stdin closed while prompts were forced with
+  # CGW_NON_INTERACTIVE=0) is a "no" that says so, never a silent deny or a silent default.
+  # read -p prints no prompt when stdin is not a terminal, so the warning names it.
+  local response=""
   if [[ -n "${literal_token}" ]]; then
-    read -r -p "${prompt} " response
+    if ! read -r -p "${prompt} " response && [[ -z "${response}" ]]; then
+      echo "[WARN] no answer on stdin (not a terminal) -- treated as no (${prompt})" >&2
+      return 1
+    fi
     [[ "${response}" == "${literal_token}" ]] && return 0 || return 1
   else
     local hint
@@ -1000,7 +1120,10 @@ cgw_confirm() {
       no) hint=" [no]" ;;
       *) hint="" ;;
     esac
-    read -r -p "${prompt} (yes/no)${hint}: " response
+    if ! read -r -p "${prompt} (yes/no)${hint}: " response && [[ -z "${response}" ]]; then
+      echo "[WARN] no answer on stdin (not a terminal) -- treated as no (${prompt})" >&2
+      return 1
+    fi
     if [[ -z "${response}" ]]; then
       [[ "${default}" == "yes" ]] && return 0 || return 1
     fi

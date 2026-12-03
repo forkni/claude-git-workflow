@@ -37,12 +37,20 @@ ensure_no_stale_index_lock || exit 1
 
 _merge_original_branch=""
 _merge_did_checkout_target=0
+_merge_refused=0
 
 _cleanup_merge() {
   local current
   current=$(git branch --show-current 2>/dev/null || true)
   if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
     echo "" >&2
+    if [[ ${_merge_refused} -eq 1 ]]; then
+      # git refused the merge (a hook, for example): committing it would override the
+      # refusal, so never point at commit_enhanced.sh here.
+      echo "[!] Refused merge still in progress -- you are on branch: ${current}" >&2
+      echo "  Abort it: git merge --abort && git checkout ${_merge_original_branch}" >&2
+      return 0
+    fi
     echo "[!] Merge paused for conflict resolution -- you are on branch: ${current}" >&2
     echo "  Resolve conflicts, stage them, and complete with: ./scripts/git/commit_enhanced.sh" >&2
     echo "  Or abort the merge: git merge --abort && git checkout ${_merge_original_branch}" >&2
@@ -215,11 +223,12 @@ main() {
         echo ""
         echo "Environment:"
         echo "  CGW_NON_INTERACTIVE=1        Same as --non-interactive"
+        echo "  CGW_NON_INTERACTIVE=0        Read answers from stdin (piped answers are ignored otherwise)"
         echo "  CGW_DOCS_PATTERN=<regex>     Override docs allowlist pattern"
         exit 0
         ;;
       --non-interactive)
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         ;;
       --dry-run) dry_run=1 ;;
       --source)
@@ -372,6 +381,22 @@ main() {
       # git never ran: not a conflict, so no resolve/cleanup/commit -- just stop.
       log_section_end "GIT MERGE" "$logfile" "${merge_exit_code}"
       err_tee "[FAIL] Merge not attempted: index.lock refused (see [cgw-lock] message above)"
+      exit 1
+    fi
+    if ! cgw_stopped_on_conflicts; then
+      # git stopped with no conflict (no unmerged entry, nothing rerere resolved): a
+      # refusal (a pre-merge-commit hook, for example). Never commit it here: git commit
+      # does not run pre-merge-commit, so that would override the hook. Abort and stop.
+      _merge_refused=1
+      log_section_end "GIT MERGE" "$logfile" "${merge_exit_code}"
+      echo "" | tee -a "$logfile"
+      err_tee "[FAIL] MERGE REFUSED: git stopped without conflicts (see the error above)"
+      if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 &&
+        ! git merge --abort >>"$logfile" 2>&1; then
+        err_tee "  [!] Could not abort the merge -- run: git merge --abort"
+        exit 1
+      fi
+      err_tee "  Nothing was merged; ${tgt_branch} is unchanged."
       exit 1
     fi
     echo "" | tee -a "$logfile"

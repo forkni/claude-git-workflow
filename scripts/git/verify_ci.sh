@@ -103,8 +103,22 @@ _ci_list_runs() {
 }
 
 # _ci_list_checks <pr> -- TSV rows bucket, workflow, name, link
+#   gh fails with "no checks reported on the '<branch>' branch" (even with --json) until the
+#   first check of a fresh head registers. That is "no rows yet", not a failed query: return
+#   0 with no output, so the caller's appear-wait (CGW_PR_CHECKS_APPEAR_SECONDS) handles it,
+#   as merge_pr.sh does. Any other failure still returns non-zero.
 _ci_list_checks() {
-  gh pr checks "${1}" --repo "${ci_repo}" --json bucket,workflow,name,link --jq "${_CI_CHECKS_JQ}" 2>>"${logfile}" | tr -d '\r'
+  local errf out rc=0
+  errf=$(mktemp) || return 1
+  out=$(gh pr checks "${1}" --repo "${ci_repo}" --json bucket,workflow,name,link --jq "${_CI_CHECKS_JQ}" 2>"${errf}") || rc=$?
+  cat "${errf}" >>"${logfile}" 2>/dev/null
+  if [[ ${rc} -ne 0 ]] && grep -q "no checks reported" "${errf}" 2>/dev/null; then
+    rc=0
+    out=""
+  fi
+  rm -f "${errf}"
+  [[ -n "${out}" ]] && printf '%s\n' "${out}" | tr -d '\r'
+  return "${rc}"
 }
 
 # _ci_active_workflows -- names of the repo's active workflows, one per line
@@ -483,7 +497,7 @@ main() {
         [[ "${poll}" =~ ^[0-9]+$ ]] || _ci_usage "--poll requires a number of seconds"
         shift
         ;;
-      --non-interactive) CGW_NON_INTERACTIVE=1 ;;
+      --non-interactive) cgw_set_non_interactive ;;
       -*) _ci_usage "Unknown flag: ${1}" ;;
       *) _ci_usage "Unexpected argument: ${1}" ;;
     esac

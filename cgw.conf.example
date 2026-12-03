@@ -563,3 +563,15 @@ CGW_CI_REQUIRED_WORKFLOWS=""
 #
 # Prefix prepended to GIT_REFLOG_ACTION for reflog auditability and disaster recovery.
 # CGW_REFLOG_PREFIX="cgw"
+#
+# ── Log folder ───────────────────────────────────────────────────────────────
+# Folder for the scripts' log files. Empty (default) = logs/ in the project
+# root. Set it to keep logs out of the project, so a linked worktree does not
+# get a logs/ folder of its own: a linked worktree reads the main worktree's
+# .cgw.conf, so one absolute path here serves every worktree. A relative path
+# is taken from the project root of each worktree. The folder is created if
+# it is missing; if it cannot be made, the logs go to logs/ with a warning.
+# A leading ~/ means $HOME. The file names get the PID added
+# (<script>_<timestamp>_<pid>.log), so two worktrees that share the folder do
+# not write the same file. The local-only entry logs/ in CGW_LOCAL_FILES is unchanged.
+# CGW_LOG_DIR=""

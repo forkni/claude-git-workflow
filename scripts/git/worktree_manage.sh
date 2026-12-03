@@ -426,7 +426,7 @@ _cmd_add() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --non-interactive)
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         shift
         ;;
       --dry-run)
@@ -814,7 +814,7 @@ _cmd_remove() {
         shift
         ;;
       --non-interactive)
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         shift
         ;;
       --dry-run)
@@ -849,15 +849,6 @@ _cmd_remove() {
     echo "Note: the worktree directory at '${path}' is deleted; its branch is preserved."
     echo "      (git refuses if it has uncommitted changes.)"
     exit 0
-  fi
-
-  # With no terminal to answer, the prompt below would read EOF and report
-  # "Cancelled" with exit 0, which a caller (an agent, a script) takes for a
-  # successful remove. Refuse loudly instead.
-  if [[ "${CGW_NON_INTERACTIVE:-0}" != "1" ]] && [[ ! -t 0 ]]; then
-    err_tee "[ERROR] worktree_manage.sh remove: needs confirmation and stdin is not a terminal; rerun with --non-interactive"
-    err_tee "  ./scripts/git/worktree_manage.sh remove --execute --non-interactive '${path}'"
-    exit 1
   fi
 
   if ! cgw_confirm "Remove worktree '${path}'?" --non-interactive accept; then
@@ -989,7 +980,7 @@ _cmd_remove_merged() {
         shift
         ;;
       --non-interactive)
-        CGW_NON_INTERACTIVE=1
+        cgw_set_non_interactive
         shift
         ;;
       *)
@@ -1043,11 +1034,6 @@ _cmd_remove_merged() {
     exit 0
   fi
 
-  if [[ "${CGW_NON_INTERACTIVE:-0}" != "1" ]] && [[ ! -t 0 ]]; then
-    err_tee "[ERROR] worktree_manage.sh remove-merged: needs confirmation and stdin is not a terminal; rerun with --non-interactive"
-    err_tee "  ./scripts/git/worktree_manage.sh remove-merged --execute --non-interactive"
-    exit 1
-  fi
   if ! cgw_confirm "Remove ${#sel[@]} merged worktree(s) and delete their branches?" --non-interactive accept; then
     echo "Cancelled"
     exit 0
