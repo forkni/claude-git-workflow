@@ -253,6 +253,7 @@ CGW_LOCK_RETRY_DELAY|1|int|fill|conf
 CGW_NET_TIMEOUT|120|int|fill|conf
 CGW_ICASE_PATHSPECS|1|bool|fill|conf
 CGW_REFLOG_PREFIX|cgw|str|fill|conf
+CGW_LOG_DIR||str|fill|conf
 CGW_NON_INTERACTIVE|0|bool|fill|env
 CGW_NO_VENV|0|bool|fill|env
 CGW_STAGED_ONLY|0|bool|fill|env

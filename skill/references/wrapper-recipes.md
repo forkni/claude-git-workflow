@@ -305,7 +305,9 @@ every upstream hunk, keep local. Blob hashes and memory of which side is newer d
 # Squash last N commits (opens editor):
 ./scripts/git/rebase_safe.sh --squash-last 3
 
-# Squash non-interactively using fixup!/squash! prefixes:
+# Squash non-interactively using fixup!/squash! prefixes. Make the fixup
+# commit through the wrapper; its subject is "fixup! " + the target's subject:
+./scripts/git/commit_enhanced.sh "fixup! feat: add the parser"
 ./scripts/git/rebase_safe.sh --squash-last 5 --autosquash
 
 # Abort in-progress rebase:
