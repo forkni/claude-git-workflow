@@ -94,14 +94,23 @@ get_timestamp() {
 #   path (/x, C:/x, C:\x) is used as written; a relative one is taken from
 #   PROJECT_ROOT. A folder outside the project keeps each linked worktree free
 #   of a logs/ folder of its own. No output besides the path.
+#   A leading ~/ is expanded to $HOME (.cgw.conf values are read literally).
+#   Trailing slashes are dropped, but a root (/, C:/, C:\) is kept as it is.
 cgw_log_dir() {
   local dir="${CGW_LOG_DIR:-}"
   if [[ -z "${dir}" ]]; then
     printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
-  elif [[ "${dir}" == /* || "${dir}" =~ ^[A-Za-z]:[/\\] ]]; then
-    printf '%s\n' "${dir%/}"
+    return 0
+  fi
+  [[ "${dir}" == "~" || "${dir}" == "~/"* ]] && dir="${HOME}${dir#\~}"
+  local root_re='^(/|[A-Za-z]:[/\\])$'
+  while [[ "${dir}" == */ && ! "${dir}" =~ ${root_re} ]]; do
+    dir="${dir%/}"
+  done
+  if [[ "${dir}" == /* || "${dir}" =~ ^[A-Za-z]:[/\\] ]]; then
+    printf '%s\n' "${dir}"
   else
-    printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}${dir%/}"
+    printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}${dir}"
   fi
 }
 
@@ -113,6 +122,19 @@ init_logging() {
   local log_dir
   log_dir="$(cgw_log_dir)"
 
+  # A shared CGW_LOG_DIR serves several worktrees, so two runs can start in the
+  # same second: the PID keeps their file names apart. A folder that cannot be
+  # made falls back to logs/ in the project root, with a warning.
+  local suffix=""
+  if [[ -n "${CGW_LOG_DIR:-}" ]]; then
+    suffix="_$$"
+    if [[ ! -d "${log_dir}" ]] && ! mkdir -p "${log_dir}" 2>/dev/null; then
+      printf '[WARN] cannot create CGW_LOG_DIR %s; logging to logs/ in the project root\n' "${log_dir}" >&2
+      log_dir="${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+      suffix=""
+    fi
+  fi
+
   if [[ ! -d "${log_dir}" ]]; then
     mkdir -p "${log_dir}"
   fi
@@ -120,9 +142,9 @@ init_logging() {
   get_timestamp
 
   # shellcheck disable=SC2034
-  logfile="${log_dir}/${script_name}_${timestamp}.log"
+  logfile="${log_dir}/${script_name}_${timestamp}${suffix}.log"
   # shellcheck disable=SC2034
-  reportfile="${log_dir}/${script_name}_analysis_${timestamp}.log"
+  reportfile="${log_dir}/${script_name}_analysis_${timestamp}${suffix}.log"
 }
 
 get_lint_exclusions() {

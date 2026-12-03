@@ -158,7 +158,45 @@ setup() {
     source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
     init_logging t && printf '%s\n' \"\${logfile}\"
   "
+  [ "${status}" -eq 0 ]
   [[ "${output}" == *"${BATS_TEST_TMPDIR}/from-env/t_"*.log ]]
+}
+
+@test "cgw_log_dir keeps a root folder and expands a leading ~/" {
+  PROJECT_ROOT="/p" CGW_LOG_DIR="C:/" run cgw_log_dir
+  [ "${output}" = "C:/" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="/" run cgw_log_dir
+  [ "${output}" = "/" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="/x//" run cgw_log_dir
+  [ "${output}" = "/x" ]
+  HOME="/home/u" PROJECT_ROOT="/p" CGW_LOG_DIR="~/cgw-logs" run cgw_log_dir
+  [ "${output}" = "/home/u/cgw-logs" ]
+}
+
+# A shared CGW_LOG_DIR serves several worktrees: two runs in the same second
+# must not write the same file.
+@test "init_logging() with CGW_LOG_DIR adds the PID to the file names" {
+  local root="${BATS_TEST_TMPDIR}/proj" dir="${BATS_TEST_TMPDIR}/pid-logs"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="${dir}" init_logging "s"
+  [[ "${logfile}" == "${dir}/s_"*"_$$.log" ]]
+  [[ "${reportfile}" == "${dir}/s_analysis_"*"_$$.log" ]]
+}
+
+@test "init_logging() falls back to logs/ with a warning when CGW_LOG_DIR cannot be made" {
+  local root="${BATS_TEST_TMPDIR}/proj"
+  mkdir -p "${root}"
+  : >"${BATS_TEST_TMPDIR}/a-file"
+  run bash -c "
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${root}'
+    export CGW_LOG_DIR='${BATS_TEST_TMPDIR}/a-file/sub'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging s && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"[WARN] cannot create CGW_LOG_DIR"* ]]
+  [[ "${output}" == *"${root}/logs/s_"*.log ]]
+  [ -d "${root}/logs" ]
 }
 
 # ── get_lint_exclusions() ─────────────────────────────────────────────────────
