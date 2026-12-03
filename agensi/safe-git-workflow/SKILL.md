@@ -129,6 +129,12 @@ The positional argument is the subject (there is no `-m` flag). Add the body wit
 given, so a last paragraph of trailer lines stays a git trailer. A full multi-line positional
 message still works, and only the subject line is format- and length-checked.
 
+A subject that starts with `fixup!`, `squash!` or `amend!` and one space passes when the rest
+is a valid subject (`fixup! feat: add x`). Make a fixup commit with
+`commit_enhanced.sh "fixup! <subject of the target commit>"`, not raw `git commit --fixup`, then
+fold it with `rebase_safe.sh --squash-last <N> --autosquash --non-interactive` before it reaches a
+shared branch.
+
 - Keep the subject after the prefix to about 50 characters. Past 72 the commit is blocked, and
   `undo_last.sh amend-message` applies the same cap.
 - The whole message is the one positional argument (there is no `-m`). For a body, build it with
