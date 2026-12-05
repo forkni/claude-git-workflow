@@ -37,7 +37,8 @@
 #   2  unverified: timeout, gh failing mid-watch, PR head lagging or moving, required
 #      workflow never registering, no run registering while workflows are active
 #      -> "CI: unverified -- <reason>"
-#   3  not applicable: CGW_CI_VERIFY=0, no gh/auth, non-GitHub remote, or no active workflow
+#   3  not applicable: CGW_CI_VERIFY=0, no gh/auth, non-GitHub remote, no active workflow, or
+#      (--branch, at once) no active workflow runs on a push to the branch and it has no open PR
 #      -> "CI: not applicable (<why>)" / "CI: no workflow triggered"
 #   4  usage error: bad or missing flag, or a --sha that does not resolve; gh is not called
 #      -> "CI: usage error -- <reason>" (plus [ERROR] on stderr)
@@ -140,6 +141,40 @@ _ci_no_runs() {
   return 2
 }
 
+# _ci_no_trigger_for_push <branch> -- 0 only when it is certain that the push starts no run,
+# so the registration wait can be skipped. All of these hold:
+#   - the ref is a branch, not the default branch, and no required workflow is set;
+#   - the only workflows that GitHub runs itself (path `dynamic/...`, no YAML) are Dependabot
+#     updates and the Copilot reviewer, which do not start on a branch push. Any other one
+#     (CodeQL default setup, Pages, dependency submission) keeps the wait;
+#   - `.github/workflows` on <branch> has workflow files, and the YAML of each one shows that a
+#     push to <branch> does not start it. The files of the branch are read, not the repo's
+#     list of workflows: a workflow that the branch adds is in no list yet;
+#   - <branch> is the head of no open PR (a pull_request workflow reports on that head).
+# Any doubt (gh failed, a YAML form the reader does not know) returns 1.
+_ci_no_trigger_for_push() {
+  local branch="${1}" dynamic path files file open
+  [[ "${ci_ref_is_branch}" -eq 1 && -z "${ci_required}" ]] || return 1
+  [[ "${branch}" != "$(cgw_default_branch)" ]] || return 1
+  dynamic=$(gh workflow list --repo "${ci_repo}" --limit 1000 --json path,state \
+    --jq '.[] | select(.state == "active") | .path | select(startswith("dynamic/"))' 2>>"${logfile}" | tr -d '\r') || return 1
+  while IFS= read -r path; do
+    case "${path}" in
+      "" | dynamic/dependabot/* | dynamic/agents/copilot*) ;;
+      *) return 1 ;;
+    esac
+  done <<<"${dynamic}"
+  files=$(gh api -X GET "repos/${ci_repo}/contents/.github/workflows" -f "ref=${branch}" \
+    --jq '.[] | select(.type == "file") | .name | select(test("\\.ya?ml$"))' 2>>"${logfile}" | tr -d '\r') || return 1
+  [[ -n "${files}" ]] || return 1
+  while IFS= read -r file; do
+    [[ -z "${file}" ]] && continue
+    cgw_workflow_may_run_on_push "${ci_repo}" "${file}" "${branch}" "${logfile}" && return 1
+  done <<<"${files}"
+  open=$(gh pr list --repo "${ci_repo}" --head "${branch}" --state open --json number --jq 'length' 2>>"${logfile}" | tr -d '\r') || return 1
+  [[ "${open}" == "0" ]]
+}
+
 # _ci_required_missing <runs-tsv> -- echoes the required workflow names absent from the rows
 _ci_required_missing() {
   local rows="${1}" name present
@@ -234,6 +269,10 @@ _ci_branch_mode() {
     _ci_out "CI: unverified -- gh run list failed for ${ci_repo} (see ${logfile})"
     return 2
   }
+  if [[ -z "${rows}" ]] && _ci_no_trigger_for_push "${branch}"; then
+    _ci_out "CI: no workflow triggered (no active workflow runs on a push to ${branch})"
+    return 3
+  fi
   while [[ -z "${rows}" && ${waited} -lt 30 ]]; do
     _ci_note "No run on ${sha:0:7} yet -- waiting for GitHub to register the push (${waited}/30s)"
     _ci_sleep 3
@@ -450,7 +489,8 @@ main() {
         echo "  1  red             at least one failed                 -> CI: red <workflow> <url> (per failure)"
         echo "  2  unverified      timeout, gh failing, PR head lagging/moved, required workflow"
         echo "                     missing, nothing ran while workflows are active -> CI: unverified -- <reason>"
-        echo "  3  not applicable  CGW_CI_VERIFY=0, no gh/auth, non-GitHub remote, no active workflow"
+        echo "  3  not applicable  CGW_CI_VERIFY=0, no gh/auth, non-GitHub remote, no active workflow,"
+        echo "                     or no active workflow runs on a push to the branch (no open PR)"
         echo "                     -> CI: not applicable (<why>)"
         echo "  4  usage error     bad/missing flag, or --sha does not resolve (gh not called)"
         echo "                     -> CI: usage error -- <reason>"
@@ -543,6 +583,7 @@ main() {
 
   # Comma-separated allow-list, normalised to one trimmed name per line.
   ci_required=""
+  ci_ref_is_branch=0
   if [[ -n "${CGW_CI_REQUIRED_WORKFLOWS:-}" ]]; then
     ci_required=$(printf '%s' "${CGW_CI_REQUIRED_WORKFLOWS}" | tr ',' '\n' |
       sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -v '^$')
@@ -583,6 +624,7 @@ main() {
     # commit a tag of that name points at).
     if [[ -z "${sha}" ]]; then
       sha=$(cgw_net_git ls-remote "${CGW_REMOTE}" "refs/heads/${branch}" 2>>"${logfile}" | awk 'NR==1 {print $1}')
+      [[ -n "${sha}" ]] && ci_ref_is_branch=1
       if [[ -z "${sha}" ]]; then
         # ls-remote lists the tag object first and its peeled ^{} commit second (annotated
         # tags only); the run is on the commit, so prefer the peeled line.
