@@ -346,6 +346,8 @@ _may_run() {
     "on:\n  push:\n    branches: ['developments?']" \
     "on:\n  push:\n    branches: ['dev,x', main]" \
     "on:\n  push:\n    \"branches\": [development]\n    tags: [v1]" \
+    "on:\n  push:\n    'branches': [development]\n    tags: [v1]" \
+    "on:\n  push:\n    branches : [development]\n    tags: [v1]" \
     "on:\n  push:\n    <<: *filters\n    tags: [v1]" \
     "on:\n  create:\n  pull_request:" \
     "on: push\njobs:\n  push:\n    steps:\n      - uses: a/b@v1\n        with:\n          tags: x" \

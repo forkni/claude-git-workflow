@@ -288,7 +288,7 @@ cgw_workflow_may_run_on_pr() {
 #   - the `push:` key has a `branches:` list and no pattern matches <branch>, or
 #   - the `push:` key has a tag filter and no branch filter (GitHub then ignores branch pushes).
 # Any other form returns 0: an unreadable YAML, `on: push`, `on: [push, ...]`, `push: {...}`,
-# a `create` trigger, a `branches-ignore:` filter, a quoted or merged (`<<`) filter key, a tab,
+# a `create` trigger, a `branches-ignore:` filter, a quoted or merged (`<<`) filter key, a filter key with a space before its colon, a tab,
 # a pattern with a character other than letters, digits, `.`, `_`, `/`, `-` and `*` (GitHub
 # reads `?`, `+`, `[` and `!` in its own way), a list form the reader does not know. Unknown
 # counts as "may run", so a caller that skips a wait on the answer 1 fails toward waiting. A
@@ -319,7 +319,8 @@ cgw_workflow_may_run_on_push() {
     indent($0) == child && /^ *push:[[:space:]]*$/ { found = 1 }
   ' <<<"${on_block}")
   [[ -n "${block}" ]] || return 0
-  grep -Eq '<<|^ *["\047]|branches-ignore' <<<"${block}" && return 0
+  # A quoted key (grep has no `\047`: the `'` is literal), or a key with a space before its colon.
+  grep -Eq "<<|^ *[\"']|branches-ignore|^ *[A-Za-z_-]+[[:space:]]+:" <<<"${block}" && return 0
   if ! grep -q '^ *branches:' <<<"${block}"; then
     grep -Eq '^ *tags(-ignore)?:' <<<"${block}" && return 1
     return 0
