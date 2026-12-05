@@ -516,7 +516,8 @@ them out into new worktrees. `link` writes a **real** `scripts/git/` directory o
 resolved at run time; the libraries (`_common.sh`, `_config.sh`, `_lib_*.sh`) and `.githooks` are not copied
 because hooks and `install_hooks.sh` already fall back to the main worktree. Because nothing
 links back into the main checkout, deleting the worktree any way at all cannot touch the main
-tooling. Idempotent (re-running refreshes the shims), refuses to overwrite a real directory
+tooling. Idempotent (re-running refreshes the shims), skips a `scripts/git` whose `_common.sh` the repo tracks
+(the worktree has its own copy), refuses to overwrite any other real directory
 lacking the marker, and replaces a legacy symlink/junction left by older CGW versions. `add` runs
 it automatically. Always remove worktrees with `remove`, never raw `git worktree remove` (the
 guardrail blocks it). If main's `scripts/git` was ever emptied, re-run `install.cmd` /
@@ -739,7 +740,7 @@ Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit
 | `--poll <s>` | Override `CGW_CI_POLL_INTERVAL` for this call |
 | `--non-interactive` | Accepted for uniformity; the script never prompts |
 
-Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)`; `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, only those workflows are judged and all must register). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
+Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)` (also at once, with no registration wait, when no active workflow runs on a push to the branch and the branch has no open PR); `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, only those workflows are judged and all must register). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
 
 **`md_toc.sh`** — Generate/insert a Markdown Table of Contents
 

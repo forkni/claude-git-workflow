@@ -265,6 +265,146 @@ _push_feature_head() {
   [ "${output}" == "CI: no workflow triggered (no active workflow in forkni/claude-git-workflow)" ]
 }
 
+# ── No workflow runs on a push to the branch ────────────────────────────────────────────
+# The test repo's default branch is main, so `feature` and `development` are plain branches.
+# MOCK_GH_WORKFLOW_FILES: the workflow files on the branch. MOCK_GH_WORKFLOW_YAML_<file>: the
+# YAML of one. MOCK_GH_PR_LIST_STACKED is what the mock prints for `gh pr list`: here the
+# open-PR count. MOCK_GH_DYNAMIC_WORKFLOWS: paths of the workflows that GitHub runs itself.
+
+_no_trigger_setup() {
+  install_mock_gh
+  export MOCK_GH_WORKFLOWS="CI\nRelease"
+  export MOCK_GH_WORKFLOW_FILES="ci.yml\nrelease.yaml"
+  export MOCK_GH_WORKFLOW_YAML_ci_yml="on:\n  pull_request:\n  push:\n    branches: [master, main]"
+  export MOCK_GH_WORKFLOW_YAML_release_yaml="on:\n  push:\n    tags: ['v*']"
+  export MOCK_GH_PR_LIST_STACKED="0"
+}
+
+# _may_run <yaml> -- 0 when the gate keeps the wait for this ci.yml (exit 2), 1 when it
+# reports no trigger (exit 3); any other exit fails the test.
+_may_run() {
+  export MOCK_GH_WORKFLOW_FILES="ci.yml"
+  export MOCK_GH_WORKFLOW_YAML_ci_yml="${1}"
+  run --separate-stderr _run_verify_ci --branch development
+  case "${status}" in
+    2) return 0 ;;
+    3) return 1 ;;
+    *) echo "unexpected exit ${status} for: ${1}" && exit 1 ;;
+  esac
+}
+
+@test "branch mode: no workflow runs on a push to the branch and no PR is open: exit 3 at once" {
+  _no_trigger_setup
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 3 ]
+  [ "${output}" == "CI: no workflow triggered (no active workflow runs on a push to development)" ]
+  [[ "${stderr}" != *"waiting for GitHub to register"* ]]
+  grep -q 'api -X GET repos/forkni/claude-git-workflow/contents/.github/workflows -f ref=development' "${GH_LOG}"
+  grep -q 'workflow view --repo forkni/claude-git-workflow --yaml --ref development -- ci.yml' "${GH_LOG}"
+  grep -q 'workflow view --repo forkni/claude-git-workflow --yaml --ref development -- release.yaml' "${GH_LOG}"
+  grep -q 'pr list --repo forkni/claude-git-workflow --head development --state open' "${GH_LOG}"
+}
+
+@test "branch mode: one workflow file that a push starts keeps the wait: exit 2" {
+  _no_trigger_setup
+  export MOCK_GH_WORKFLOW_YAML_release_yaml="on:\n  push:\n    branches: [development]"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == "CI: unverified -- no run registered on ${DEV_SHA:0:7} (development) within 30s" ]]
+}
+
+@test "branch mode: trigger blocks that a push to the branch does not start" {
+  _no_trigger_setup
+  local yaml
+  for yaml in \
+    "on:\n  pull_request:\n  workflow_dispatch:" \
+    "'on':\n  pull_request:" \
+    "on:\n  push:\n    branches:\n      - main\n      - 'release/**'  # releases\n    paths:\n      - src/**\n  pull_request:" \
+    "on:\n  push:\n    tags:\n      - v*" \
+    "name: push it\non:\n  pull_request:\njobs:\n  push:\n    steps:\n      - run: git push"; do
+    if _may_run "${yaml}"; then
+      echo "kept the wait for: ${yaml}"
+      return 1
+    fi
+  done
+}
+
+@test "branch mode: trigger blocks that a push to the branch starts, or that the reader does not know" {
+  _no_trigger_setup
+  local yaml
+  for yaml in \
+    "on: push" \
+    "on: [push, pull_request]" \
+    "on:\n  push:" \
+    "on:\n  push: {branches: [main]}" \
+    "on:\n  push:\n    paths:\n      - src/**" \
+    "on:\n  push:\n    branches-ignore: [main]" \
+    "on:\n  push:\n    branches: ['!main', 'x']" \
+    "on:\n  push:\n    branches: &list\n      - main" \
+    "on:\n  push:\n    branches:\n      - main\n      - 'dev*'  # dev branches" \
+    "on:\n  push:\n    branches:\n      - \"development\" # main dev line" \
+    "on:\n  push:\n    branches: ['developments?']" \
+    "on:\n  push:\n    branches: ['dev,x', main]" \
+    "on:\n  push:\n    \"branches\": [development]\n    tags: [v1]" \
+    "on:\n  push:\n    'branches': [development]\n    tags: [v1]" \
+    "on:\n  push:\n    branches : [development]\n    tags: [v1]" \
+    "on:\n  push:\n    <<: *filters\n    tags: [v1]" \
+    "on:\n  create:\n  pull_request:" \
+    "on: push\njobs:\n  push:\n    steps:\n      - uses: a/b@v1\n        with:\n          tags: x" \
+    "jobs:\n  push:\n    with:\n      tags: x\non:\n  push:\n    branches: ['**']" \
+    "on:\n\tpush:\n\t\ttags: [v1]"; do
+    _may_run "${yaml}" || {
+      echo "reported no trigger for: ${yaml}"
+      return 1
+    }
+  done
+}
+
+@test "branch mode: the default branch, a tag, a required workflow or an explicit --sha keeps the wait" {
+  _no_trigger_setup
+  git -C "${TEST_REPO_DIR}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/development
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  git -C "${TEST_REPO_DIR}" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+  CGW_CI_REQUIRED_WORKFLOWS="CI" run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  run --separate-stderr _run_verify_ci --branch development --sha "${DEV_SHA}"
+  [ "${status}" -eq 2 ]
+  ci_ref_is_branch=1 run --separate-stderr _run_verify_ci --branch development --sha "${DEV_SHA}"
+  [ "${status}" -eq 2 ]
+  git -C "${TEST_REPO_DIR}" tag v9.9.9 development
+  git -C "${TEST_REPO_DIR}" push --quiet origin v9.9.9
+  run --separate-stderr _run_verify_ci --branch v9.9.9
+  [ "${status}" -eq 2 ]
+}
+
+@test "branch mode: a workflow that GitHub runs itself keeps the wait, except Dependabot and Copilot" {
+  _no_trigger_setup
+  export MOCK_GH_DYNAMIC_WORKFLOWS="dynamic/dependabot/dependabot-updates\ndynamic/agents/copilot-pull-request-reviewer"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 3 ]
+  export MOCK_GH_DYNAMIC_WORKFLOWS="dynamic/dependabot/dependabot-updates\ndynamic/github-code-scanning/codeql"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  export MOCK_GH_DYNAMIC_WORKFLOWS="dynamic/pages/pages-build-deployment"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+}
+
+@test "branch mode: an open PR, no workflow file or a failed gh call keeps the wait: exit 2" {
+  _no_trigger_setup
+  MOCK_GH_PR_LIST_STACKED="1" run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  MOCK_GH_WORKFLOW_FILES="" run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  MOCK_GH_WORKFLOW_VIEW_EXIT=1 run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  MOCK_GH_PR_LIST_EXIT=1 run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  MOCK_GH_API_EXIT=1 run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+}
+
 @test "branch mode: a required workflow that never registers is unverified: exit 2" {
   install_mock_gh
   export MOCK_GH_RUNS="${RUN_BP_OK}"

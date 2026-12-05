@@ -159,7 +159,10 @@ EOF
 #   - `gh pr view --json headRefOid` → default 1111...1; with MOCK_GH_HEAD_CATCHUP_AFTER=K the
 #                         first K views return MOCK_GH_PR_HEADREFOID, later ones MOCK_GH_HEAD_CATCHUP_SHA
 #   - `gh pr view --json commits` → latest commit's date (default 2020-01-01T00:00:00Z, i.e. old)
-#   - `gh api ...`      → exits $MOCK_GH_API_EXIT (default 0)
+#   - `gh api ...`      → exits $MOCK_GH_API_EXIT (default 0); a `.../contents/.github/workflows` call
+#                         first prints MOCK_GH_WORKFLOW_FILES (post-jq file names, one per line; default none)
+#   - `gh workflow list` with a `startswith("dynamic/")` filter → prints MOCK_GH_DYNAMIC_WORKFLOWS
+#                         (post-jq paths of GitHub-run workflows; default none)
 #   - `gh run list ...` → prints MOCK_GH_RUNS (printf '%b': post-jq TSV rows, `\n`-separated);
 #                         with MOCK_GH_RUNS_AFTER=K the first K lists print it, later ones
 #                         MOCK_GH_RUNS_LATER; exits $MOCK_GH_RUN_LIST_EXIT (default 0)
@@ -223,6 +226,7 @@ if [[ "\$1" == "pr" && "\$2" == "view" ]]; then
   exit 0
 fi
 if [[ "\$1" == "api" ]]; then
+  if [[ "\$*" == *"/contents/.github/workflows"* && -n "\${MOCK_GH_WORKFLOW_FILES:-}" ]]; then printf '%b\n' "\$MOCK_GH_WORKFLOW_FILES"; fi
   exit \${MOCK_GH_API_EXIT:-0}
 fi
 if [[ "\$1" == "run" && "\$2" == "list" ]]; then
@@ -232,6 +236,10 @@ if [[ "\$1" == "run" && "\$2" == "list" ]]; then
   if [[ -n "\${MOCK_GH_RUNS_AFTER:-}" && \$c -ge \$MOCK_GH_RUNS_AFTER ]]; then out="\${MOCK_GH_RUNS_LATER:-}"; fi
   [[ -n "\$out" ]] && printf '%b\n' "\$out"
   exit \${MOCK_GH_RUN_LIST_EXIT:-0}
+fi
+if [[ "\$1" == "workflow" && "\$2" == "list" && "\$*" == *'startswith("dynamic/")'* ]]; then
+  [[ -n "\${MOCK_GH_DYNAMIC_WORKFLOWS:-}" ]] && printf '%b\n' "\$MOCK_GH_DYNAMIC_WORKFLOWS"
+  exit \${MOCK_GH_WORKFLOWS_EXIT:-0}
 fi
 if [[ "\$1" == "workflow" && "\$2" == "list" ]]; then
   [[ -n "\${MOCK_GH_WORKFLOWS:-}" ]] && printf '%b\n' "\$MOCK_GH_WORKFLOWS"

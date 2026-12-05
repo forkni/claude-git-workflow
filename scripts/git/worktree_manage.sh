@@ -213,6 +213,12 @@ _cgw_do_link() {
       echo "  [WARN] ${rel} is a link but does not resolve to the main worktree — not touching it" >&2
       status=1
     fi
+  elif [[ -e "${dest}" ]] && [[ ! -f "${dest}/${_CGW_SHIM_MARKER}" ]] &&
+    [[ -f "${dest}/_common.sh" ]] &&
+    git -C "${target_path}" ls-files --error-unmatch -- "${rel}/_common.sh" >/dev/null 2>&1; then
+    # The repo tracks the scripts (_common.sh is the one every script sources), so the
+    # checkout gave this worktree its own copy.
+    echo "  [SKIP] ${rel} is tracked in this repo — the worktree has its own copy"
   elif [[ -e "${dest}" ]] && [[ ! -f "${dest}/${_CGW_SHIM_MARKER}" ]]; then
     echo "  [WARN] ${rel} exists as a real directory in target — not overwriting" >&2
     status=1

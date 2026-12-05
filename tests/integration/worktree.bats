@@ -142,6 +142,35 @@ _install_hook_direct() {
   [ -f "${TEST_WORKTREE_DIR}/scripts/git/placeholder.txt" ]
 }
 
+@test "link skips a scripts/git that the repo tracks, and does not fail" {
+  # A repo that tracks the scripts (CGW itself, or a project that vendors them): the checkout
+  # gives each worktree its own copy, so there is nothing to link and nothing wrong.
+  mkdir -p "${TEST_WORKTREE_DIR}/scripts/git"
+  echo "# tracked copy" > "${TEST_WORKTREE_DIR}/scripts/git/_common.sh"
+  git -C "${TEST_WORKTREE_DIR}" add -f scripts/git/_common.sh
+  git -C "${TEST_WORKTREE_DIR}" commit --quiet --no-verify -m "chore: track scripts/git"
+
+  run run_script_at "${TEST_WORKTREE_DIR}" worktree_manage.sh link
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"scripts/git is tracked in this repo"* ]]
+  [[ "${output}" != *"exists as a real directory"* ]]
+  [[ "${output}" != *"FAILED"* ]]
+  [ "$(cat "${TEST_WORKTREE_DIR}/scripts/git/_common.sh")" == "# tracked copy" ]
+  [ ! -f "${TEST_WORKTREE_DIR}/scripts/git/.cgw-worktree-shims" ]
+}
+
+@test "link still refuses a scripts/git where only another file is tracked" {
+  # One tracked file (a .gitkeep, a project script) does not give the worktree the tooling.
+  mkdir -p "${TEST_WORKTREE_DIR}/scripts/git"
+  echo "keep" > "${TEST_WORKTREE_DIR}/scripts/git/.gitkeep"
+  git -C "${TEST_WORKTREE_DIR}" add -f scripts/git/.gitkeep
+  git -C "${TEST_WORKTREE_DIR}" commit --quiet --no-verify -m "chore: keep scripts/git"
+
+  run run_script_at "${TEST_WORKTREE_DIR}" worktree_manage.sh link
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"exists as a real directory"* ]]
+}
+
 @test "link rejects a stale link that doesn't resolve to the main worktree" {
   # A link exists at the tooling path, but points somewhere other than the
   # main worktree's scripts/git -- must not be accepted as "already linked".
