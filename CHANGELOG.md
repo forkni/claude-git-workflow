@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.28.0 (2026-12-07)
+
+> Changes since `v0.27.0`
 
 ### New Features
 
