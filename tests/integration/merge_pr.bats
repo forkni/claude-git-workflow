@@ -467,6 +467,20 @@ _setup_remote_merge() {
   run ! grep -q -- "pr merge" "${GH_LOG}"
 }
 
+@test "--wait-checks stops the watch at CGW_PR_CHECKS_WATCH_SECONDS and names the pending checks" {
+  command -v timeout >/dev/null 2>&1 || skip "no timeout command"
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_OUTPUT=$'lint\tpass\t25s\turl\nsecrets\tpending\t8s\turl'
+  export MOCK_GH_CHECKS_WATCH_SLEEP=20
+  export CGW_PR_CHECKS_WATCH_SECONDS=1
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"still pending after 1s"* ]]
+  [[ "${output}" == *": secrets"* ]]
+  run ! grep -q -- "pr merge" "${GH_LOG}"
+}
+
 @test "--skip-checks merges despite failing checks and warns" {
   install_mock_gh
   export MOCK_GH_CHECKS_EXIT=1

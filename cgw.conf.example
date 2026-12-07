@@ -556,6 +556,11 @@ CGW_CI_REQUIRED_WORKFLOWS=""
 # refused. Afterwards a head with no checks is treated as a repo without CI.
 # CGW_PR_CHECKS_APPEAR_SECONDS=90
 #
+# Max seconds that --wait-checks watches pending checks. At the limit the merge is
+# refused and the pending checks are named (a job that stays "pending" at GitHub
+# otherwise makes the watch wait with no end). 0 = no limit.
+# CGW_PR_CHECKS_WATCH_SECONDS=1800
+#
 # ── Windows pathspec case sensitivity & reflog provenance ────────────────────
 # Case-insensitive pathspecs on Windows (aligns Git with NTFS semantics).
 # Set to 0 to preserve strict case sensitivity on Windows.

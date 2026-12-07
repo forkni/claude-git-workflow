@@ -155,7 +155,8 @@ main() {
         echo "  Checks must belong to the PR's current head: a head that lags the pushed branch is"
         echo "  refused (or waited for), a recent head with no checks refuses without --wait-checks,"
         echo "  and the merge is pinned to the verified commit (--match-head-commit)."
-        echo "  Tunables: CGW_PR_CHECKS_POLL_SECONDS, CGW_PR_HEAD_SYNC_SECONDS, CGW_PR_CHECKS_APPEAR_SECONDS."
+        echo "  Tunables: CGW_PR_CHECKS_POLL_SECONDS, CGW_PR_HEAD_SYNC_SECONDS, CGW_PR_CHECKS_APPEAR_SECONDS,"
+        echo "  CGW_PR_CHECKS_WATCH_SECONDS (the limit of the --wait-checks watch; 0 = no limit)."
         echo "  A merge commit keeps the feature revertable as one unit. After a merge, undo with:"
         echo "    ./scripts/git/rollback_merge.sh --revert --target <merge-sha>"
         echo "  Passes gh an explicit --repo resolved from \${CGW_REMOTE}'s URL, so a fork remote"
@@ -439,6 +440,7 @@ main() {
   local poll="${CGW_PR_CHECKS_POLL_SECONDS:-5}"
   local sync_max="${CGW_PR_HEAD_SYNC_SECONDS:-60}"
   local appear_max="${CGW_PR_CHECKS_APPEAR_SECONDS:-90}"
+  local watch_max="${CGW_PR_CHECKS_WATCH_SECONDS:-1800}"
   local step=$((poll > 0 ? poll : 1))
   local head_sha
   head_sha=$(_pr_view "${pr_number}" headRefOid .headRefOid) || head_sha=""
@@ -538,9 +540,25 @@ main() {
     fi
 
     if [[ ${checks_rc} -eq 8 && ${wait_checks} -eq 1 ]]; then
-      echo "PR #${pr_number} checks pending -- waiting (gh pr checks --watch)" | tee -a "${logfile}"
-      gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
-      checks_rc=${PIPESTATUS[0]}
+      echo "PR #${pr_number} checks pending -- waiting (gh pr checks --watch, up to ${watch_max}s)" | tee -a "${logfile}"
+      # The watch has no end of its own: a job that GitHub never moves out of "pending" kept it
+      # waiting while every other check was green. `timeout` exits 124 at the limit; without
+      # `timeout` on PATH, or with a limit of 0, the watch runs with no limit as before.
+      if [[ ${watch_max} -gt 0 ]] && command -v timeout >/dev/null 2>&1; then
+        timeout "${watch_max}" gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
+        checks_rc=${PIPESTATUS[0]}
+      else
+        gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
+        checks_rc=${PIPESTATUS[0]}
+      fi
+      if [[ ${checks_rc} -eq 124 ]]; then
+        local stuck
+        stuck=$(gh pr checks "${pr_number}" --repo "${pr_repo}" 2>/dev/null | awk -F'\t' '$2 == "pending" { print $1 }' | paste -sd, -)
+        err_tee "[ERROR] PR #${pr_number} checks are still pending after ${watch_max}s (CGW_PR_CHECKS_WATCH_SECONDS): ${stuck:-names not read}"
+        err_tee "[ERROR] Rerun the stuck job on GitHub and retry, or merge with --skip-checks if the other checks are green"
+        log_section_end "PR CHECKS" "${logfile}" "1"
+        exit 1
+      fi
     fi
     if [[ ${checks_rc} -ne 0 ]]; then
       if [[ ${checks_rc} -eq 8 ]]; then

@@ -119,6 +119,7 @@ cp cgw.conf.example .cgw.conf
 | `CGW_PR_CHECKS_POLL_SECONDS` | `5` | `merge_pr.sh --wait-checks`: seconds between polls while waiting for the PR head or its checks |
 | `CGW_PR_HEAD_SYNC_SECONDS` | `60` | `merge_pr.sh --wait-checks`: max seconds to wait for GitHub's PR head to match the pushed branch (otherwise the merge is refused) |
 | `CGW_PR_CHECKS_APPEAR_SECONDS` | `90` | `merge_pr.sh`: max seconds to wait for checks to appear on the head; also the "recent push" window (without `--wait-checks`, a head commit younger than this with no checks is refused). After the window a head with no checks merges with a no-CI warning |
+| `CGW_PR_CHECKS_WATCH_SECONDS` | `1800` | `merge_pr.sh --wait-checks`: max seconds to watch pending checks. At the limit the merge is refused and the pending checks are named. `0` = no limit |
 | `CGW_LOCK_RETRY_ATTEMPTS` | `3` | Number of retry attempts when a git command encounters an in-flight index.lock race or transient collision |
 | `CGW_LOCK_RETRY_DELAY` | `1` | Base delay in seconds between lock retry attempts (uses backoff) |
 | `CGW_NET_TIMEOUT` | `120` | Seconds a network git call (fetch, push, pull, ls-remote, remote prune) may run before CGW kills it and exits `124`; `0` = no limit. Needs GNU `timeout` on PATH, else the call runs unbounded. In non-interactive mode `GIT_TERMINAL_PROMPT=0` is also set. `git pull` time includes the local merge |
