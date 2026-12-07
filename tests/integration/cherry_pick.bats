@@ -308,3 +308,19 @@ _untracked_clash_on_main() {
   git -C "${TEST_REPO_DIR}" show main:pick_one.txt >/dev/null
   run ! git -C "${TEST_REPO_DIR}" cat-file -e main:pick_two.txt
 }
+
+@test "partial pick (--only) refuses a merge commit with a clear reason" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b side
+  echo "side" >"${TEST_REPO_DIR}/side.txt"
+  git -C "${TEST_REPO_DIR}" add side.txt
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "feat: add side.txt"
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" merge --quiet --no-ff -m "chore: merge side" side
+  local sha
+  sha=$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)
+
+  run run_script cherry_pick_commits.sh --commit "${sha}" --only side.txt --non-interactive
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"is a merge commit"* ]]
+  [[ "${output}" != *"--only matched no files"* ]]
+}
