@@ -186,7 +186,12 @@ if [[ -n "${PUSH_INPUT}" ]]; then
     # ── [1] Local-only file check ──────────────────────────────────────────
     for COMMIT in ${COMMITS}; do
       mapfile -t PROBLEM < <(
-        git diff-tree --root --no-commit-id -r --name-only --diff-filter=AM "${COMMIT}" 2>/dev/null |
+        # --root lists a first commit's files. --cc lists what a merge itself adds or changes;
+        # without it a merge lists nothing. A file that a merge takes unchanged from a parent
+        # is not listed: the parent's own commit is checked here when it is in this push, and
+        # when it is already on the remote it was checked when it was pushed (the same trust
+        # as the `--not --remotes` range above).
+        git diff-tree --root --cc --no-commit-id -r --name-only --diff-filter=AM "${COMMIT}" 2>/dev/null |
           cgw_filter_local_files || true
       )
       if ((${#PROBLEM[@]} > 0)); then

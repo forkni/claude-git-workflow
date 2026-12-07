@@ -522,13 +522,21 @@ main() {
   # semantics match every other git path argument.
   local -a _all_files=() _sel_files=() _skip_files=()
   if [[ ${#only_paths[@]} -gt 0 ]]; then
+    # A merge commit lists no files here, and git cherry-pick needs -m (which this script
+    # never passes) to pick one: refuse with the reason, not with "--only matched no files".
+    if git rev-parse --verify --quiet "${commit_hash}^2" >/dev/null; then
+      err_tee "[FAIL] ${commit_hash} is a merge commit: --only cannot pick part of a merge"
+      err_tee "  Pick the commits the merge brought in, one at a time, with --commit <sha> --only <path>"
+      _cp_return_to_original "${original_branch}"
+      exit 1
+    fi
     local _pf
     while IFS= read -r -d '' _pf; do
       _all_files+=("${_pf}")
-    done < <(git diff-tree --no-commit-id --name-only -r -z "${commit_hash}")
+    done < <(git diff-tree --root --no-commit-id --name-only -r -z "${commit_hash}")
     while IFS= read -r -d '' _pf; do
       _sel_files+=("${_pf}")
-    done < <(git diff-tree --no-commit-id --name-only -r -z "${commit_hash}" -- "${only_paths[@]}")
+    done < <(git diff-tree --root --no-commit-id --name-only -r -z "${commit_hash}" -- "${only_paths[@]}")
 
     if [[ ${#_sel_files[@]} -eq 0 ]]; then
       err_tee "[FAIL] --only matched no files in ${commit_hash}"
