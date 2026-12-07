@@ -13,6 +13,7 @@
 
 - **Run-time skips are checked on CI**: a test that skips when a tool is missing (`command -v ruff || skip`) passed without running, and `check_skipped_bats.sh` sees only unconditional skips. The `core` and `fast` jobs in `branch-protection.yml` now tee their TAP output into `tests/check_runtime_skips.sh`, which compares the `# skip` lines with `tests/runtime_skips/<batch>.txt` (1 test in `core`, 13 in `fast`). A new run-time skip fails the job, and so does a listed test that runs now. `slow-changed` runs a different set of files on each push and is not checked.
 - `dogfood.bats`: an installed hook that differs from `hooks/` now names the fix. `install_hooks.sh` copies from the git-ignored `.githooks/`, so the message gives `cp hooks/<hook> .githooks/<hook> && ./scripts/git/install_hooks.sh`.
+- The `commit_enhanced_modes.bats` test "waits for a fresh index.lock to clear" failed in 13 of 24 parallel runs: it removed the lock on a 1 s timer, and under load the script took longer than that to reach its lock check, so the wait path never ran. The lock is now removed once the script's log shows the wait began (0 of 48 failures at twice the load). `lock_retry.bats` gets the same change for its one timer-released lock test that checks the wait message.
 - `tests/unit/needs_lists.bats` checks every entry script and hook: its `_NEEDS` list names exactly the library functions it calls (less a function marked `# _NEEDS optional:`), and its loop refuses. It replaces the four tests that each checked one file.
 
 ## v0.27.0 (2026-12-07)
