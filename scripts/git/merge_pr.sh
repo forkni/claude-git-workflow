@@ -555,12 +555,18 @@ main() {
       ${watch_wrap[@]+"${watch_wrap[@]}"} gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
       checks_rc=${PIPESTATUS[0]}
       if [[ ${checks_rc} -eq 124 ]]; then
-        local stuck
-        stuck=$(gh pr checks "${pr_number}" --repo "${pr_repo}" 2>/dev/null | awk -F'\t' '$2 == "pending" { print $1 }' | paste -sd, -)
-        err_tee "[ERROR] PR #${pr_number} checks are still pending after ${watch_max}s (CGW_PR_CHECKS_WATCH_SECONDS): ${stuck:-names not read}"
-        err_tee "[ERROR] Rerun the stuck job on GitHub and retry, or merge with --skip-checks if the other checks are green"
-        log_section_end "PR CHECKS" "${logfile}" "1"
-        exit 1
+        # The limit can end the watch in the moment the last check completes: read the result
+        # again. Exit 0 goes on to the merge, and a failed check gets the usual refusal below.
+        checks_out=$(gh pr checks "${pr_number}" --repo "${pr_repo}" 2>&1)
+        checks_rc=$?
+        if [[ ${checks_rc} -eq 8 ]]; then
+          local stuck
+          stuck=$(printf '%s\n' "${checks_out}" | awk -F'\t' '$2 == "pending" { print $1 }' | paste -sd, -)
+          err_tee "[ERROR] PR #${pr_number} checks are still pending after ${watch_max}s (CGW_PR_CHECKS_WATCH_SECONDS): ${stuck:-names not read}"
+          err_tee "[ERROR] Rerun the stuck job on GitHub, then retry. Use --skip-checks only for a job that is not a required check"
+          log_section_end "PR CHECKS" "${logfile}" "1"
+          exit 1
+        fi
       fi
     fi
     if [[ ${checks_rc} -ne 0 ]]; then
