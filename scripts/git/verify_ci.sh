@@ -17,8 +17,8 @@
 #   CGW_CI_VERIFY              - 0 disables the gate (exit 3)
 #   CGW_CI_TIMEOUT_SECONDS     - Overall deadline for pending runs/checks (default 900)
 #   CGW_CI_POLL_INTERVAL       - Seconds between refreshes while runs are pending (default 15)
-#   CGW_CI_REQUIRED_WORKFLOWS  - Comma-separated workflow names that must register and pass;
-#                                empty = every workflow the push triggered
+#   CGW_CI_REQUIRED_WORKFLOWS  - Comma-separated workflow names that must register; --branch
+#                                judges only these, --pr every check; empty = every workflow
 #   CGW_PR_HEAD_SYNC_SECONDS, CGW_PR_CHECKS_APPEAR_SECONDS, CGW_PR_CHECKS_POLL_SECONDS
 #                              - PR-mode head catch-up / checks-appear waits (as merge_pr.sh)
 #   logfile                    - Set by init_logging

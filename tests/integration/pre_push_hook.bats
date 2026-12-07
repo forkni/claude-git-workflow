@@ -366,6 +366,7 @@ CONF
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"autosquash commit"* ]]
   [[ "${output}" == *"--autosquash"* ]]
+  [[ "${output}" != *"no protected branch yet"* ]]
 }
 
 @test "pre-push blocks a fixup! commit that reaches main after a push to a feature branch" {
@@ -383,6 +384,47 @@ CONF
   run git -C "${TEST_REPO_DIR}" push origin main
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"autosquash commit"* ]]
+}
+
+# A remote with no guarded branch has no vetted baseline: the first push of a guarded branch
+# checks the whole history, and the refusal says how to publish an old commit.
+_fresh_remote_with_old_fixup() {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/old main
+  echo "old" >"${TEST_REPO_DIR}/old.txt"
+  git -C "${TEST_REPO_DIR}" add old.txt
+  _bypass_commit "feat: add old.txt"
+  echo "more" >>"${TEST_REPO_DIR}/old.txt"
+  git -C "${TEST_REPO_DIR}" add old.txt
+  _bypass_commit "fixup! feat: add old.txt"
+  local fresh="${TEST_TMPDIR}/fresh.git"
+  git init --quiet --bare "${fresh}"
+  git -C "${TEST_REPO_DIR}" remote remove origin
+  git -C "${TEST_REPO_DIR}" remote add origin "${fresh}"
+}
+
+@test "pre-push blocks a fixup! from a remote feature branch on the first push of a guarded branch" {
+  _fresh_remote_with_old_fixup
+  git -C "${TEST_REPO_DIR}" push --quiet --no-verify origin feat/old
+  # main is the guarded branch here (the fixture sets no source branch).
+  git -C "${TEST_REPO_DIR}" checkout --quiet -B main feat/old
+  echo "new" >"${TEST_REPO_DIR}/new.txt"
+  git -C "${TEST_REPO_DIR}" add new.txt
+  _bypass_commit "feat: add new.txt"
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+  [[ "${output}" == *"origin has no protected branch yet"* ]]
+}
+
+@test "pre-push checks the whole history on an empty remote and says how to publish it" {
+  _fresh_remote_with_old_fixup
+  git -C "${TEST_REPO_DIR}" checkout --quiet -B main feat/old
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+  [[ "${output}" == *"origin has no protected branch yet"* ]]
 }
 
 # ── Older libraries than the hook (hooks are shared by all worktrees) ─────────

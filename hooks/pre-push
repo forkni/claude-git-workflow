@@ -164,6 +164,13 @@ if [[ -n "${PUSH_INPUT}" ]]; then
         _rbranch="${_rbranch#*/}"
         cgw_branch_is_guarded "${_rbranch}" && _GUARDED_REFS+=("${_rref}")
       done < <(git for-each-ref --format='%(refname)' refs/remotes 2>/dev/null)
+      # With no guarded branch on the remote pushed to, nothing is vetted yet: the whole
+      # history is checked (a fixup on a remote feature branch must not slip through), and
+      # the refusal says how to publish an old commit that cannot be squashed.
+      _FIRST_GUARDED=1
+      for _rref in "${_GUARDED_REFS[@]+"${_GUARDED_REFS[@]}"}"; do
+        [[ "${_rref}" == "refs/remotes/${1:-}/"* ]] && _FIRST_GUARDED=0
+      done
       while read -r COMMIT MSG; do
         cgw_is_autosquash_subject "${MSG}" || continue
         {
@@ -173,6 +180,11 @@ if [[ -n "${PUSH_INPUT}" ]]; then
           echo ""
           echo "Squash it first: ./scripts/git/rebase_safe.sh --squash-last <N> --autosquash --non-interactive"
           echo "Or push it to a feature branch and squash it there before the merge."
+          if ((_FIRST_GUARDED)); then
+            echo "${1:-The remote} has no protected branch yet, so the whole history was checked. An"
+            echo "old commit cannot be squashed without rewriting history: to publish it as it is,"
+            echo "push once with --no-verify."
+          fi
           echo ""
         } >&2
         exit 1
