@@ -132,7 +132,7 @@ cp cgw.conf.example .cgw.conf
 | `CGW_CI_TIMEOUT_SECONDS` | `900` | Max seconds `verify_ci.sh` waits for all resolved runs to reach a terminal state (`--timeout` overrides per call) |
 | `CGW_CI_POLL_INTERVAL` | `15` | Seconds between `verify_ci.sh` run-list / check refreshes while watching (`--poll` overrides per call) |
 | `CGW_CI_MAX_FIX_ROUNDS` | `3` | Agent-facing (not read by any script): fix → push → re-run attempts before the CI gate stops and hands back to the user |
-| `CGW_CI_REQUIRED_WORKFLOWS` | `` | Comma-separated workflow names `verify_ci.sh` judges (e.g. `Branch Protection,Docs Validation`); when set, only these count and all must register. Empty = judge every triggered workflow |
+| `CGW_CI_REQUIRED_WORKFLOWS` | `` | Comma-separated workflow names `verify_ci.sh` judges (e.g. `Branch Protection,Docs Validation`); when set, all must register; `--branch` judges only these, `--pr` still judges every check on the PR. Empty = judge every triggered workflow |
 
 `configure.sh` also installs a `.markdownlint-cli2.jsonc` alongside `.markdownlint.json`
 (`templates/markdownlint-cli2.jsonc`), setting `"gitignore": ".gitignore"` so markdownlint-cli2

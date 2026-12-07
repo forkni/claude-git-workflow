@@ -666,3 +666,56 @@ _run_verify_ci_without() {
   [ "${status}" -eq 2 ]
   [[ "${output}" == "CI: unverified"* ]]
 }
+
+@test "PR mode: a head that moves while the checks settle is unverified, not judged: exit 2" {
+  install_mock_gh
+  local pushed moved=2222222222222222222222222222222222222222
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_HEAD_CATCHUP_AFTER=1
+  export MOCK_GH_HEAD_CATCHUP_SHA="${moved}"
+  export MOCK_GH_CHECKS_JSON="${CHECK_DOCS_PASS}"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 2 ]
+  [ "${output}" == "CI: unverified -- PR #42 head moved to ${moved}; rerun with --sha ${moved}" ]
+}
+
+@test "PR mode: checks that disappear while settling are unverified, not green: exit 2" {
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_CHECKS_JSON="${CHECK_DOCS_PASS}"
+  export MOCK_GH_CHECKS_JSON_AFTER=1
+  export MOCK_GH_CHECKS_JSON_LATER=""
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 2 ]
+  [ "${output}" == "CI: unverified -- checks on PR #42 head ${pushed:0:7} disappeared" ]
+}
+
+@test "PR mode: a required workflow that registers after the set settled is waited for" {
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export CGW_CI_REQUIRED_WORKFLOWS="Branch Protection"
+  export MOCK_GH_CHECKS_JSON="${CHECK_DOCS_PASS}"
+  export MOCK_GH_CHECKS_JSON_AFTER=7
+  export MOCK_GH_CHECKS_JSON_LATER="${CHECK_BP_PASS}\n${CHECK_DOCS_PASS}"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 0 ]
+  [ "${output}" == "CI: green ${pushed}" ]
+  [ "$(grep -c -- 'pr checks 42 .*--json' "${GH_LOG}")" -ge 8 ]
+}
+
+@test "PR mode: a failed check outside CGW_CI_REQUIRED_WORKFLOWS is still red" {
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export CGW_CI_REQUIRED_WORKFLOWS="Docs Validation"
+  export MOCK_GH_CHECKS_JSON="${CHECK_BP_FAIL}\n${CHECK_DOCS_PASS}"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == "CI: red Branch Protection"* ]]
+}

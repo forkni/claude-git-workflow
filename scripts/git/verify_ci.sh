@@ -471,6 +471,9 @@ _ci_pr_mode() {
       log_section_end "PR CHECKS" "${logfile}" "1" >&2
       return 2
     }
+    # gh pr checks reads the PR's current head, whatever it is: confirm after each read
+    # that the head is still the commit under test, and that its checks are still there.
+    _ci_pr_rows_valid "${pr}" "${head_sha}" || return 2
     keys=$(printf '%s\n' "${rows}" | awk -F'\t' '{print $2 "/" $3}' | sort | paste -sd ',' -)
     if [[ "${keys}" == "${prev_keys}" ]]; then
       stable=$((stable + 3))
@@ -483,7 +486,7 @@ _ci_pr_mode() {
 
   # (3) Poll until nothing is pending, re-reading the head each round (a push mid-wait
   # invalidates the verdict).
-  local bucket workflow name link state pending head_now rc
+  local bucket workflow name link state pending rc
   local -a red_lines
   local unknown_line
   while :; do
@@ -502,18 +505,35 @@ _ci_pr_mode() {
     _ci_settle "PR CHECKS" "${head_sha}" "check(s)" "PR #${pr}"
     rc=$?
     [[ ${rc} -ne 10 ]] && return "${rc}"
-    head_now=$(_pr_view "${pr}" headRefOid .headRefOid) || head_now=""
-    if [[ "${head_now}" != "${head_sha}" ]]; then
-      _ci_out "CI: unverified -- PR #${pr} head moved to ${head_now}; rerun with --sha ${head_now}"
-      log_section_end "PR CHECKS" "${logfile}" "1" >&2
-      return 2
-    fi
+    # Read first, then confirm the head: rows read before a push could otherwise pass for
+    # the old head.
     rows=$(_ci_list_checks "${pr}") || {
       _ci_out "CI: unverified -- gh pr checks failed for PR #${pr} (see ${logfile})"
       log_section_end "PR CHECKS" "${logfile}" "1" >&2
       return 2
     }
+    _ci_pr_rows_valid "${pr}" "${head_sha}" || return 2
   done
+}
+
+# _ci_pr_rows_valid <pr> <head_sha> -- after a read of the checks into ${rows}: 0 when the PR
+# head is still <head_sha> and ${rows} is not empty, else print the unverified verdict and
+# return 2. An empty list after checks were seen means "no checks reported", which a new
+# head gives; judging it would print green with nothing judged.
+_ci_pr_rows_valid() {
+  local pr="${1}" head_sha="${2}" head_now
+  head_now=$(_pr_view "${pr}" headRefOid .headRefOid) || head_now=""
+  if [[ "${head_now}" != "${head_sha}" ]]; then
+    _ci_out "CI: unverified -- PR #${pr} head moved to ${head_now}; rerun with --sha ${head_now}"
+    log_section_end "PR CHECKS" "${logfile}" "1" >&2
+    return 2
+  fi
+  if [[ -z "${rows}" ]]; then
+    _ci_out "CI: unverified -- checks on PR #${pr} head ${head_sha:0:7} disappeared"
+    log_section_end "PR CHECKS" "${logfile}" "1" >&2
+    return 2
+  fi
+  return 0
 }
 
 main() {
@@ -556,8 +576,8 @@ main() {
         echo ""
         echo "Notes:"
         echo "  Config: CGW_CI_VERIFY, CGW_CI_TIMEOUT_SECONDS, CGW_CI_POLL_INTERVAL,"
-        echo "  CGW_CI_REQUIRED_WORKFLOWS (comma-separated names: only these are judged and all must"
-        echo "  register). PR mode also honours CGW_PR_HEAD_SYNC_SECONDS, CGW_PR_CHECKS_APPEAR_SECONDS"
+        echo "  CGW_CI_REQUIRED_WORKFLOWS (comma-separated names: all must register; --branch judges"
+        echo "  only these, --pr still judges every check on the PR). PR mode also honours CGW_PR_HEAD_SYNC_SECONDS, CGW_PR_CHECKS_APPEAR_SECONDS"
         echo "  and CGW_PR_CHECKS_POLL_SECONDS (as merge_pr.sh)."
         echo "  The default timeout exceeds a 10-minute tool cap: run it in the background when driven"
         echo "  by an agent, or pass --timeout."

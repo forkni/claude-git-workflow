@@ -22,7 +22,7 @@
 
 ### Bug Fixes
 
-- **`verify_ci.sh --pr` no longer reports a false green**: it judged the first set of checks that appeared. A workflow that finished in seconds (docs validation) gave `CI: green` before the test workflow had registered any check (seen on PR #120). PR mode now waits, as branch mode does, until the set of checks is unchanged for 10 seconds (60 at most). It also waits for each workflow in `CGW_CI_REQUIRED_WORKFLOWS`, and prints `CI: unverified` (exit `2`) when one never registers. Before, PR mode ignored that setting.
+- **`verify_ci.sh --pr` no longer reports a false green**: it judged the first set of checks that appeared. A workflow that finished in seconds (docs validation) gave `CI: green` before the test workflow had registered any check (seen on PR #120). PR mode now waits, as branch mode does, until the set of checks is unchanged for 10 seconds (60 at most). It also waits for each workflow in `CGW_CI_REQUIRED_WORKFLOWS`, and prints `CI: unverified` (exit `2`) when one never registers. Before, PR mode ignored that setting. PR mode still judges every check, so a failed check outside the list is red. While it waits, a push to the PR or checks that disappear give `CI: unverified` (exit `2`), never a verdict for the old head.
 
 ## v0.26.2 (2026-11-28)
 
