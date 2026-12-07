@@ -52,7 +52,7 @@ _NEEDS=(cgw_amend_message_ok cgw_check_commit_message cgw_commit_message_mode
   cgw_staged_files_for_md cgw_staged_paths_diverging_from_index cgw_validated_path_set)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match commit_enhanced.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match commit_enhanced.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 cgw_set_reflog_action "commit_enhanced"

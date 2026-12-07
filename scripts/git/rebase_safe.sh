@@ -43,7 +43,7 @@ _NEEDS=(cgw_classify_conflicts cgw_confirm cgw_create_backup_tag cgw_is_tree_cle
   cgw_run_with_lock_retry cgw_set_non_interactive cgw_set_reflog_action)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match rebase_safe.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match rebase_safe.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 cgw_set_reflog_action "rebase_safe"

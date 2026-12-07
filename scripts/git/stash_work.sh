@@ -33,7 +33,7 @@ source "${SCRIPT_DIR}/_common.sh"
 _NEEDS=(cgw_confirm cgw_run_with_lock_retry cgw_set_non_interactive cgw_stopped_on_conflicts)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match stash_work.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match stash_work.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 ensure_no_stale_index_lock || exit 1

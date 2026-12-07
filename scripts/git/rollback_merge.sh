@@ -32,7 +32,7 @@ _NEEDS=(cgw_confirm cgw_create_backup_tag cgw_is_tree_clean cgw_list_backup_tags
   cgw_require_clean_tree cgw_set_non_interactive cgw_set_reflog_action)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match rollback_merge.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match rollback_merge.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 cgw_set_reflog_action "rollback_merge"

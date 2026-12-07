@@ -39,7 +39,7 @@ _NEEDS=(cgw_branch_is_protected cgw_confirm cgw_net_git cgw_remote_branch_exists
   cgw_remote_reachable cgw_rev_count cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match push_validated.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match push_validated.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 

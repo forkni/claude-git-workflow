@@ -624,7 +624,7 @@ _run_verify_ci_without() {
   local fn="${1}" lib="${MOCK_BIN_DIR}/oldlib"
   shift
   mkdir -p "${lib}"
-  cp "${CGW_PROJECT_ROOT}"/scripts/git/*.sh "${lib}/"
+  cp -R "${CGW_PROJECT_ROOT}"/scripts/git/. "${lib}/"
   printf '\nunset -f %s\n' "${fn}" >>"${lib}/_common.sh"
   (
     cd "${TEST_REPO_DIR}" || exit 1
@@ -645,7 +645,7 @@ _run_verify_ci_without() {
   install_mock_gh
   run --separate-stderr _run_verify_ci_without cgw_require_gh --branch development
   [ "${status}" -eq 2 ]
-  [ "${output}" == "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no cgw_require_gh)" ]
+  [ "${output}" == "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no cgw_require_gh); update: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" ]
 }
 
 @test "a failed gh workflow list is unverified, not 'no workflow triggered': exit 2" {

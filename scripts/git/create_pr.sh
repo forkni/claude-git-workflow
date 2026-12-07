@@ -52,7 +52,7 @@ _NEEDS=(cgw_net_git cgw_remote_branch_exists cgw_remote_owner_repo cgw_require_g
   cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match create_pr.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match create_pr.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 

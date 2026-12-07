@@ -25,7 +25,7 @@ _NEEDS=(cgw_lint_plan cgw_modified_files_for_lint cgw_modified_files_for_md cgw_
   cgw_run_markdownlint_fix cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match fix_lint.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match fix_lint.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 
