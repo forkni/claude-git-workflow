@@ -59,7 +59,7 @@ _NEEDS=(cgw_active_workflows cgw_default_branch cgw_net_git cgw_pr_view
   cgw_remote_owner_repo cgw_require_gh cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no ${_fn})"
+  echo "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no ${_fn}); update: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>"
   exit 2
 done
 

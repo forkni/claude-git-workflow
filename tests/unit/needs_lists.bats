@@ -13,8 +13,16 @@ bats_require_minimum_version 1.5.0
 setup() {
   ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd)"
   LIB_FNS="${BATS_TEST_TMPDIR}/lib_fns"
-  sed -nE 's/^[[:space:]]*(_?cgw_[a-z0-9_]+)[[:space:]]*\(\).*/\1/p' "${ROOT}"/scripts/git/_*.sh |
-    sort -u >"${LIB_FNS}"
+  _fn_names '_?cgw_[a-z0-9_]+' "${ROOT}"/scripts/git/_*.sh | sort -u >"${LIB_FNS}"
+}
+
+# _fn_names <name-ERE> <file>...: the functions the files declare, as name() or function name.
+# `function name(args)` with parameters is awk inside a script (_lib_remote.sh), not bash.
+_fn_names() {
+  local re="$1"
+  shift
+  sed -nE -e "s/^[[:space:]]*(${re})[[:space:]]*\(\).*/\1/p" \
+    -e "s/^[[:space:]]*function[[:space:]]+(${re})[[:space:]]*(\(\)|\{|$).*/\1/p" "$@"
 }
 
 # _needs_block <file> print|del: the _NEEDS=( ... ) lines, or the file without them
@@ -23,7 +31,7 @@ _needs_block() {
 }
 
 # _defined <file>: the cgw_ functions <file> defines itself
-_defined() { sed -nE 's/^[[:space:]]*(_?cgw_[a-z0-9_]+)[[:space:]]*\(\).*/\1/p' "$1" | sort -u; }
+_defined() { _fn_names '_?cgw_[a-z0-9_]+' "$1" | sort -u; }
 
 # _wanted <file>: the library functions <file> calls, less its own and the optional ones
 _wanted() {
@@ -42,8 +50,7 @@ _listed() { _needs_block "$1" print | { grep -oE '_?cgw_[a-z0-9_]+' || true; } |
   local frozen="_detect_project_root ensure_no_stale_index_lock err err_tee get_lint_exclusions
 get_python_path get_timestamp init_logging log_message log_section_end log_section_start
 log_summary_table run_git_with_logging run_tool_with_logging validate_branch_pair" have
-  have=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' \
-    "${ROOT}"/scripts/git/_*.sh | grep -vE '^_?cgw_' | LC_ALL=C sort -u | tr '\n' ' ')
+  have=$(_fn_names '[A-Za-z_][A-Za-z0-9_]*' "${ROOT}"/scripts/git/_*.sh | grep -vE '^_?cgw_' | LC_ALL=C sort -u | tr '\n' ' ')
   [ "${have}" == "$(tr ' ' '\n' <<<"${frozen//$'\n'/ }" | LC_ALL=C sort -u | tr '\n' ' ')" ] || {
     echo "library functions without the cgw_ prefix: ${have}"
     echo "name a new one cgw_<name>, so _NEEDS covers it"
