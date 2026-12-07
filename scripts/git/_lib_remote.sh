@@ -25,10 +25,11 @@ cgw_rev_count() {
 }
 
 # _cgw_gnu_timeout_available
-# Exits 0 when the `timeout` on PATH is GNU coreutils' (probed once per resolved
+# Exits 0 when the `timeout` on PATH is a coreutils one, GNU or uutils (probed once per resolved
 # path and cached). Windows ships C:\Windows\System32\timeout.exe -- a sleep
 # command, not a wrapper -- that can shadow it, so a bare `command -v timeout`
-# is not enough: GNU's answers `--version` with "(GNU coreutils)", the Windows
+# is not enough: those answer `--version` with "(GNU coreutils)" or "(uutils coreutils)" (the
+# default on Ubuntu 26.04), the Windows
 # one rejects the flag.
 _CGW_TIMEOUT_PROBED_PATH=""
 _CGW_TIMEOUT_IS_GNU=0
@@ -39,7 +40,7 @@ _cgw_gnu_timeout_available() {
     local banner
     banner="$(timeout --version 2>/dev/null | head -n 1)" || banner=""
     _CGW_TIMEOUT_PROBED_PATH="${tpath}"
-    if [[ "${banner}" == *"GNU coreutils"* ]]; then _CGW_TIMEOUT_IS_GNU=1; else _CGW_TIMEOUT_IS_GNU=0; fi
+    if [[ "${banner}" == *"GNU coreutils"* || "${banner}" == *"uutils coreutils"* ]]; then _CGW_TIMEOUT_IS_GNU=1; else _CGW_TIMEOUT_IS_GNU=0; fi
   fi
   [[ "${_CGW_TIMEOUT_IS_GNU}" == "1" ]]
 }
