@@ -16,7 +16,7 @@
 #   CGW_SYNC_TARGETS   - Space-separated repo paths, used when no path is given
 # Arguments:
 #   --ref <ref>        CGW tag or commit to sync (default: HEAD)
-#   --dry-run          Show what each repo would get; change nothing
+#   --dry-run          Show what each repo would get; push nothing (still fetches)
 #   --non-interactive  Accepted for symmetry (the script never prompts)
 #   -h, --help         Show help
 # Returns:
@@ -47,7 +47,7 @@ given, else CGW_SYNC_TARGETS), as one pushed branch per repo, ready for a PR.
 Options:
   --ref <ref>        CGW tag or commit to sync (default: HEAD). A tag names the branch
                      chore/sync-cgw-<tag>; anything else, chore/sync-cgw-<short sha>
-  --dry-run          Show what each repo would get; change nothing
+  --dry-run          Show what each repo would get; push nothing (still fetches)
   --non-interactive  Accepted for symmetry (the script never prompts)
   -h, --help         Show this help
 
@@ -57,6 +57,8 @@ branch (origin/HEAD), sync_cgw_tooling.sh runs there in a clean environment (thi
 CGW_* settings do not leak in), and the branch is pushed with the repo's push_validated.sh.
 The worktree is removed afterwards, or kept and named when a step fails. The PR text
 draft and the create_pr.sh command are printed for each pushed branch.
+
+A kept worktree and its branch block a rerun; the error prints the commands to remove them.
 
 Exit: 0 every repo synced, current or skipped; 1 a repo failed; 2 usage error.
 
@@ -91,6 +93,9 @@ _cleanup() {
   if [[ -n "${_SRC}" && -d "${_SRC}" ]]; then
     git -C "${PROJECT_ROOT}" worktree remove --force "${_SRC}" >/dev/null 2>&1 || true
   fi
+  # Empty unless a failed repo's worktree is kept there for inspection.
+  [[ -n "${_TMP}" ]] && rmdir "${_TMP}" 2>/dev/null
+  return 0
 }
 
 # _sync_one <repo path>: returns 0 synced / current / skipped, 1 failed.
@@ -113,11 +118,14 @@ _sync_one() {
   fi
   _SEEN_URLS[${url}]="${target}"
 
-  if ! cgw_net_git -C "${target}" fetch --quiet --prune origin; then
+  if ! cgw_net_git -C "${target}" fetch --quiet origin; then
     err "${target}: fetch from origin failed"
     return 1
   fi
-  cgw_net_git -C "${target}" remote set-head origin --auto >/dev/null 2>&1 || true
+  if [[ ${_DRY_RUN} -eq 0 ]] ||
+    ! git -C "${target}" symbolic-ref --quiet refs/remotes/origin/HEAD >/dev/null 2>&1; then
+    cgw_net_git -C "${target}" remote set-head origin --auto >/dev/null 2>&1 || true
+  fi
   local base
   base="$(git -C "${target}" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"
   base="${base#origin/}"
@@ -131,7 +139,16 @@ _sync_one() {
     return 0
   fi
   if git -C "${target}" rev-parse --verify --quiet "refs/heads/${_BRANCH}" >/dev/null; then
-    err "${target}: local branch ${_BRANCH} exists but is not on origin; push or delete it, then rerun"
+    err "${target}: local branch ${_BRANCH} exists but is not on origin (an earlier run that failed?)"
+    local kept
+    kept="$(git -C "${target}" worktree list --porcelain |
+      awk -v b="branch refs/heads/${_BRANCH}" '/^worktree /{w=substr($0,10)} $0==b{print w}')"
+    if [[ -n "${kept}" ]]; then
+      echo "  It is checked out in the kept worktree ${kept}. To start over:" >&2
+      echo "    git -C '${target}' worktree remove --force '${kept}' && git -C '${target}' branch -D ${_BRANCH}" >&2
+    else
+      echo "  To start over: git -C '${target}' branch -D ${_BRANCH}" >&2
+    fi
     return 1
   fi
 
@@ -167,11 +184,14 @@ _sync_one() {
 
   # configure.sh writes absolute paths of the folder it runs in (the guardrail command in
   # .agents/hooks.json). A repo that tracks such a file would get this temporary path.
-  local top f
+  local top f content
   local -a leaked=()
   top="$(git -C "${wt}" rev-parse --show-toplevel)"
   while IFS= read -r f; do
-    git -C "${wt}" show "HEAD:${f}" 2>/dev/null | grep -qF -e "${top}" -e "${wt}" && leaked+=("${f}")
+    # Read the file whole first: grep -q stops at the first match, and under pipefail the
+    # SIGPIPE that git show then gets would make a leak look like no match.
+    content="$(git -C "${wt}" show "HEAD:${f}" 2>/dev/null)"
+    grep -qF -e "${top}" -e "${wt}" <<<"${content}" && leaked+=("${f}")
   done < <(git -C "${wt}" diff --name-only "origin/${base}..HEAD")
   if [[ ${#leaked[@]} -gt 0 ]]; then
     err "${target}: the sync commit records the temporary worktree path in: ${leaked[*]}"
@@ -269,7 +289,9 @@ main() {
   if [[ ${_DRY_RUN} -eq 0 ]]; then
     _TMP="$(mktemp -d 2>/dev/null || mktemp -d -t 'cgw-downstream.XXXXXX')"
     _SRC="${_TMP}/cgw-src"
-    trap _cleanup EXIT INT TERM
+    trap _cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     # A clean export of <ref>: the sync copies files from disk, so the working tree (another
     # branch, or edits not committed) must not reach the downstream repos.
     if ! git -C "${PROJECT_ROOT}" worktree add --quiet --detach "${_SRC}" "${sha}"; then

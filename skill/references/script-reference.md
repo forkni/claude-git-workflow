@@ -456,7 +456,7 @@ Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, the repo'
 |------|---------|
 | `<version>` | Semver string, e.g. `v1.2.3` (required) |
 | `--message <msg>` | Custom tag annotation message |
-| `--push` | Push tag to origin immediately; then, when `CGW_SYNC_TARGETS` is set, run `sync_downstream.sh --ref <version>` |
+| `--push` | Push tag to origin immediately; then, when `CGW_SYNC_TARGETS` is set, run `sync_downstream.sh --ref <version>` (exit `3`: tag pushed, sync failed) |
 | `--no-sync` | Skip that downstream sync |
 | `--sign` | Create a GPG/SSH-signed tag (`git tag -s`); recommended by Pro Git |
 | `--no-sign` | Annotated only, even if `CGW_SIGN_TAGS=1` |

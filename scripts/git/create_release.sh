@@ -22,7 +22,7 @@
 #   --no-sync           Skip the downstream sync that follows --push when CGW_SYNC_TARGETS is set
 #   -h, --help          Show help
 # Returns:
-#   0 on success, 1 on failure
+#   0 on success, 1 on failure, 3 tag pushed but the downstream sync failed
 
 set -uo pipefail
 
@@ -268,7 +268,7 @@ main() {
         if ! bash "${SCRIPT_DIR}/sync_downstream.sh" --ref "${version}"; then
           echo "[ERROR] Tag ${version} is pushed, but the downstream sync failed. After the fix, rerun:" >&2
           echo "  ./scripts/git/sync_downstream.sh --ref ${version}" >&2
-          exit 1
+          exit 3
         fi
       fi
     else

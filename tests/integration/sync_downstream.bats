@@ -106,6 +106,12 @@ _downstream() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"records the temporary worktree path in: .agents/hooks.json"* ]]
   [ -z "$(git -C "${TEST_REMOTE_DIR}" for-each-ref refs/heads/chore)" ]
+
+  # A rerun names the kept worktree and the commands that clear it.
+  run _downstream --ref v9.9.9 "${TEST_REPO_DIR}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"checked out in the kept worktree"* ]]
+  [[ "${output}" == *"worktree remove --force"*"branch -D chore/sync-cgw-v9.9.9"* ]]
 }
 
 @test "usage errors exit 2 and change nothing" {
