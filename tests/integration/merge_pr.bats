@@ -478,7 +478,46 @@ _setup_remote_merge() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"still pending after 1s"* ]]
   [[ "${output}" == *": secrets"* ]]
+  [[ "${output}" == *"only for a job that is not a required check"* ]]
   run ! grep -q -- "pr merge" "${GH_LOG}"
+}
+
+@test "--wait-checks merges when the checks are green at the watch limit" {
+  command -v timeout >/dev/null 2>&1 || skip "no timeout command"
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_WATCH_SLEEP=20
+  export MOCK_GH_CHECKS_AFTER_WATCH_EXIT=0
+  export CGW_PR_CHECKS_WATCH_SECONDS=1
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"still pending after"* ]]
+  grep -q -- "pr merge 42" "${GH_LOG}"
+}
+
+@test "--wait-checks refuses when a check failed at the watch limit" {
+  command -v timeout >/dev/null 2>&1 || skip "no timeout command"
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_WATCH_SLEEP=20
+  export MOCK_GH_CHECKS_AFTER_WATCH_EXIT=1
+  export CGW_PR_CHECKS_WATCH_SECONDS=1
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"checks are not green"* ]]
+  run ! grep -q -- "pr merge" "${GH_LOG}"
+}
+
+@test "CGW_PR_CHECKS_WATCH_SECONDS=0 watches with no limit" {
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_WATCH_SLEEP=2
+  export MOCK_GH_CHECKS_AFTER_WATCH_EXIT=0
+  export CGW_PR_CHECKS_WATCH_SECONDS=0
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"up to 0s"* ]]
+  grep -q -- "pr merge 42" "${GH_LOG}"
 }
 
 @test "--skip-checks merges despite failing checks and warns" {
