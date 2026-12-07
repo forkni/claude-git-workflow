@@ -34,6 +34,17 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
+
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_confirm cgw_create_backup_tag cgw_guard_incoming_local_files
+  cgw_resolve_safe_conflicts cgw_run_pre_op_validation cgw_set_non_interactive
+  cgw_set_reflog_action cgw_stopped_on_conflicts)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match cherry_pick_commits.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
 cgw_set_reflog_action "cherry_pick_commits"
 
 init_logging "cherry_pick_commits"

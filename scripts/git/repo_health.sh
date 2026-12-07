@@ -23,6 +23,15 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/_common.sh"
 
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_crlf_in_index_files cgw_list_backup_tags cgw_rev_count)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match repo_health.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
+
 # human_size - Convert bytes to human-readable string (POSIX: uses awk, not bc)
 human_size() {
   local bytes="$1"

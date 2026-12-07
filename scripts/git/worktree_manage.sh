@@ -37,6 +37,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
 
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(_cgw_gnu_timeout_available cgw_branch_is_protected cgw_confirm cgw_default_branch
+  cgw_main_worktree_root cgw_remote_owner_repo cgw_rev_count cgw_set_non_interactive
+  cgw_tree_dirty_paths)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match worktree_manage.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
+
 init_logging "worktree_manage"
 
 # ---------------------------------------------------------------------------

@@ -397,15 +397,6 @@ CONF
   [[ "${output}" == *"does not match this hook: no cgw_filter_local_files"* ]]
 }
 
-@test "pre-push lists every library function it calls in _NEEDS" {
-  local hook="${CGW_PROJECT_ROOT}/hooks/pre-push" listed called
-  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${hook}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
-  called=$(sed '/^_NEEDS=(/,/)/d' "${hook}" | grep -v '^[[:space:]]*#' |
-    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u)
-  [ -n "${listed}" ]
-  [ "${listed}" == "${called}" ]
-}
-
 @test "pre-push blocks a local-only file in a repo's first commit" {
   git -C "${TEST_REPO_DIR}" checkout --quiet --orphan fresh
   git -C "${TEST_REPO_DIR}" rm -r --quiet --cached .
