@@ -378,6 +378,11 @@ be needed.
 `./scripts/git/verify_ci.sh --branch v1.2.3` with the tag name (the script resolves `refs/tags/<name>`
 when no branch matches) and wait for exit 0 before considering the release done.
 
+In the claude-git-workflow checkout, with `CGW_SYNC_TARGETS` set, `--push` then runs
+`sync_downstream.sh --ref v1.2.3`: each downstream repo gets a pushed `chore/sync-cgw-v1.2.3`
+branch, a PR text draft and the `create_pr.sh` command. Print that text and get a yes before you
+open each PR. `--no-sync` skips the step; rerun it alone with `./scripts/git/sync_downstream.sh --ref v1.2.3`.
+
 Before tagging (CI green on the release commit, version bumped, changelog generated, rollback plan
 and triggers written down) and after it (tag CI green, release assets smoke-checked), follow
 [release-checklist.md](release-checklist.md).

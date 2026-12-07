@@ -11,6 +11,7 @@
 #   SCRIPT_DIR          - Directory containing this script
 #   PROJECT_ROOT        - Auto-detected git repo root (set by _config.sh)
 #   CGW_TARGET_BRANCH   - Branch that receives releases (default: main)
+#   CGW_SYNC_TARGETS    - Downstream repos sync_downstream.sh updates after a pushed tag
 # Arguments:
 #   <version>           Version string: v1.2.3 or 1.2.3 (v prefix auto-added)
 #   --message <msg>     Tag annotation message (default: "Release <version>")
@@ -18,6 +19,7 @@
 #   --non-interactive   Skip prompts (automatic when stdin is not a TTY)
 #   --dry-run           Show what would happen without tagging
 #   --push              Push the tag to origin after creation
+#   --no-sync           Skip the downstream sync that follows --push when CGW_SYNC_TARGETS is set
 #   -h, --help          Show help
 # Returns:
 #   0 on success, 1 on failure
@@ -53,6 +55,7 @@ main() {
   local dry_run=0
   local push_tag=0
   local allow_non_semver=0
+  local no_sync=0
   # Signing: -1 = unset (use CGW_SIGN_TAGS), 0 = off, 1 = on
   local sign_flag=-1
 
@@ -69,7 +72,9 @@ main() {
         echo ""
         echo "Options:"
         echo "  --message <msg>     Annotation message (default: 'Release <version>')"
-        echo "  --push              Push tag to origin after creation"
+        echo "  --push              Push tag to origin after creation; then, when CGW_SYNC_TARGETS"
+        echo "                      is set, run sync_downstream.sh --ref <version>"
+        echo "  --no-sync           Skip that downstream sync"
         echo "  --sign              Create a GPG/SSH-signed tag (git tag -s)"
         echo "  --no-sign           Create an annotated tag only, even if CGW_SIGN_TAGS=1"
         echo "  --allow-non-semver  Accept any valid tag name (e.g. archive/old-api) instead of"
@@ -97,6 +102,7 @@ main() {
         shift
         ;;
       --push) push_tag=1 ;;
+      --no-sync) no_sync=1 ;;
       --sign) sign_flag=1 ;;
       --no-sign) sign_flag=0 ;;
       --allow-non-semver) allow_non_semver=1 ;;
@@ -205,6 +211,15 @@ main() {
   local sign_label="annotated (unsigned)"
   [[ "${_do_sign}" -eq 1 ]] && sign_label="signed annotated (-s)"
   echo "  Signing:  ${sign_label}"
+  local do_sync=0
+  [[ -n "${CGW_SYNC_TARGETS:-}" && ${no_sync} -eq 0 ]] && do_sync=1
+  if [[ ${do_sync} -eq 1 ]]; then
+    if [[ ${push_tag} -eq 1 ]]; then
+      echo "  Sync:     ${CGW_SYNC_TARGETS} (sync_downstream.sh, after the push)"
+    else
+      echo "  Sync:     after a manual push: ./scripts/git/sync_downstream.sh --ref ${version}"
+    fi
+  fi
   if [[ "${version}" != v* ]]; then
     echo "  Note:     not a v* tag -- release.yml (GitHub Release) will not fire"
   fi
@@ -214,6 +229,7 @@ main() {
     echo "--- Dry run: no tag created ---"
     echo "Command would be: git tag ${_tag_type_flag} '${version}' -m '${tag_message}'"
     [[ ${push_tag} -eq 1 ]] && echo "Followed by:       git push ${CGW_REMOTE} '${version}'"
+    [[ ${push_tag} -eq 1 && ${do_sync} -eq 1 ]] && echo "Then:              ./scripts/git/sync_downstream.sh --ref '${version}'"
     exit 0
   fi
 
@@ -247,6 +263,14 @@ main() {
         echo "Not a v* tag -- no GitHub Release workflow triggered."
       fi
       echo "Check: https://github.com/$(git remote get-url "${CGW_REMOTE}" | sed 's|.*github.com[:/]||;s|\.git$||')/actions"
+      if [[ ${do_sync} -eq 1 ]]; then
+        echo ""
+        if ! bash "${SCRIPT_DIR}/sync_downstream.sh" --ref "${version}"; then
+          echo "[ERROR] Tag ${version} is pushed, but the downstream sync failed. After the fix, rerun:" >&2
+          echo "  ./scripts/git/sync_downstream.sh --ref ${version}" >&2
+          exit 1
+        fi
+      fi
     else
       echo "[ERROR] Failed to push tag. Push manually:" >&2
       echo "  git push ${CGW_REMOTE} ${version}" >&2
@@ -260,6 +284,9 @@ main() {
       echo "Next step -- push the tag:"
     fi
     echo "  git push ${CGW_REMOTE} ${version}"
+    if [[ ${do_sync} -eq 1 ]]; then
+      echo "  ./scripts/git/sync_downstream.sh --ref ${version}"
+    fi
   fi
 }
 

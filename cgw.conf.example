@@ -468,6 +468,13 @@ CGW_MERGE_MODE="direct"
 CGW_SIGN_COMMITS="0"
 CGW_SIGN_TAGS="0"
 
+# Only in a claude-git-workflow checkout: the repos that vendor this tooling.
+# After create_release.sh --push, sync_downstream.sh pushes a sync branch to
+# each one, ready for a PR. Space-separated paths; a path missing on this
+# machine is skipped, so one value can list the clone on every machine.
+# Empty = no downstream sync (default).
+CGW_SYNC_TARGETS=""
+
 # ============================================================================
 # PUBLISHED-COMMIT REBASE GUARD (hooks/pre-rebase)
 # ============================================================================
