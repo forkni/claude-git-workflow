@@ -25,6 +25,11 @@ PR's checks — is followed by the CI verification gate in
 `1` before reporting that step done; exit `2` is reported as unverified, never as green. The
 ⏱ marker on rows in Step 4's tables below flags exactly which actions this applies to.
 
+**PR text gate.** Before `create_pr.sh` opens a PR, print the full title and body in your
+reply, then ask the user to approve that text. An approval asked for before the text was
+shown, or of a summary of it, does not count: print it and ask again. Pass the approved body
+with `--body-file`.
+
 **Output policy**: Suppress command output except errors. Show a brief summary at the end
 of whatever action was taken.
 

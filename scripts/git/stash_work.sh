@@ -11,7 +11,8 @@
 #   pop              Apply most recent stash and remove it
 #   apply [ref]      Apply stash without removing it
 #   list             Show all stashes with metadata
-#   drop [ref]       Remove a specific stash (interactive if omitted)
+#   drop [ref]       Remove a specific stash (asks which if omitted; a non-interactive run
+#                    needs the ref and exits 1 without it)
 #   show [ref]       Show contents of a stash
 #   clear            Remove ALL stashes (requires confirmation)
 #
@@ -47,7 +48,7 @@ usage() {
   echo "  pop              Apply and remove most recent stash"
   echo "  apply [ref]      Apply stash without removing it (default: stash@{0})"
   echo "  list             Show all stashes with branch and date"
-  echo "  drop [ref]       Remove a specific stash"
+  echo "  drop [ref]       Remove a specific stash (asks which if omitted; required when non-interactive)"
   echo "  show [ref]       Show diff for a stash (default: stash@{0})"
   echo "  clear            Remove ALL stashes (requires confirmation)"
   echo ""
@@ -247,6 +248,13 @@ main() {
         exit 0
       fi
 
+      # Without a terminal there is no one to answer: never guess a stash to drop.
+      if [[ -z "${ref}" && "${CGW_NON_INTERACTIVE:-0}" == "1" ]]; then
+        echo "Stashes:"
+        git stash list
+        echo "[ERROR] drop needs the stash name in a non-interactive run, e.g. drop 'stash@{0}'" >&2
+        exit 1
+      fi
       if [[ -z "${ref}" ]]; then
         echo "Stashes:"
         git stash list

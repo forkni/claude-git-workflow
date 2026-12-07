@@ -21,7 +21,8 @@
 #   --non-interactive   Skip prompts
 #   -h, --help          Show help
 # Returns:
-#   0 on successful sync, 1 on failure
+#   0 on successful sync (also a dry run, or a declined stash prompt), 1 on a failed fetch or
+#   branch sync, or when the auto-stashed changes did not restore cleanly (the stash is kept)
 
 set -uo pipefail
 
@@ -342,6 +343,11 @@ main() {
         echo "Environment:"
         echo "  CGW_NON_INTERACTIVE=1   Same as --non-interactive"
         echo "  CGW_REMOTE              Remote name (default: origin)"
+        echo ""
+        echo "Exit codes:"
+        echo "  0  Synced, a dry run, or the stash prompt was declined (nothing changed)"
+        echo "  1  A fetch or branch sync failed, or the auto-stashed changes did not restore"
+        echo "     cleanly: they conflict or git refused the pop. The stash is kept; see the log."
         exit 0
         ;;
       --all) sync_all=1 ;;
@@ -450,15 +456,18 @@ main() {
   fi
 
   # Restore auto-stashed changes
+  local restore_failed=0
   if [[ ${_sync_tree_was_stashed} -eq 1 ]]; then
     echo "Restoring auto-stashed changes..." | tee -a "$logfile"
     if git stash pop >>"$logfile" 2>&1; then
       echo "  [OK] Auto-stashed changes restored" | tee -a "$logfile"
     elif cgw_stopped_on_conflicts; then
       echo "  [!] Auto-stashed changes restored with conflicts (stash retained)" | tee -a "$logfile" >&2
+      restore_failed=1
     else
       echo "  [!] Auto-stashed changes NOT restored: git refused the pop (stash retained, see log)" | tee -a "$logfile" >&2
       echo "      Restore them with: git stash pop" | tee -a "$logfile" >&2
+      restore_failed=1
     fi
     _sync_tree_was_stashed=0
     echo "" | tee -a "$logfile"
@@ -479,6 +488,11 @@ main() {
     echo "[!] SYNC COMPLETED WITH ERRORS" | tee -a "$logfile"
     echo "  Check log for details: ${logfile}" | tee -a "$logfile"
   fi
+  # A sync that left the local changes half-restored is not done: the caller must look.
+  if [[ ${restore_failed} -eq 1 ]]; then
+    echo "[WARN] SYNC DONE -- LOCAL CHANGES NOT RESTORED CLEANLY" | tee -a "$logfile" >&2
+    echo "  Resolve the conflicts, or run git stash pop; the stash is kept until then." | tee -a "$logfile" >&2
+  fi
 
   {
     echo ""
@@ -487,6 +501,7 @@ main() {
 
   echo "Full log: $logfile"
 
+  [[ ${restore_failed} -eq 1 ]] && return 1
   return ${sync_failed}
 }
 

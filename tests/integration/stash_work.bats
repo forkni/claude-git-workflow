@@ -110,6 +110,17 @@ teardown() {
   [[ -z "$(git -C "${TEST_REPO_DIR}" stash list)" ]]
 }
 
+@test "drop without a stash name refuses in a non-interactive run and keeps every stash" {
+  echo "keep-me" > "${TEST_REPO_DIR}/keep.txt"
+  git -C "${TEST_REPO_DIR}" add keep.txt
+  run_script stash_work.sh push "wip: keep"
+
+  run --separate-stderr run_script stash_work.sh drop --yes
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"drop needs the stash name in a non-interactive run"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | wc -l)" -eq 1 ]
+}
+
 @test "drop exits 0 when no stashes" {
   run run_script stash_work.sh drop "stash@{0}" --yes
   [ "${status}" -eq 0 ]
