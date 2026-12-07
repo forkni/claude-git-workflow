@@ -525,10 +525,10 @@ main() {
     local _pf
     while IFS= read -r -d '' _pf; do
       _all_files+=("${_pf}")
-    done < <(git diff-tree --no-commit-id --name-only -r -z "${commit_hash}")
+    done < <(git diff-tree --root --no-commit-id --name-only -r -z "${commit_hash}")
     while IFS= read -r -d '' _pf; do
       _sel_files+=("${_pf}")
-    done < <(git diff-tree --no-commit-id --name-only -r -z "${commit_hash}" -- "${only_paths[@]}")
+    done < <(git diff-tree --root --no-commit-id --name-only -r -z "${commit_hash}" -- "${only_paths[@]}")
 
     if [[ ${#_sel_files[@]} -eq 0 ]]; then
       err_tee "[FAIL] --only matched no files in ${commit_hash}"

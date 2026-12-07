@@ -291,3 +291,20 @@ _untracked_clash_on_main() {
   [[ "${output}" != *"hit conflicts"* ]]
   [ "$(cat "${TEST_REPO_DIR}/DEV.md")" = "local untracked" ]
 }
+
+@test "partial pick (--only) of a root commit finds its files" {
+  local one two tree sha
+  one=$(echo one | git -C "${TEST_REPO_DIR}" hash-object -w --stdin)
+  two=$(echo two | git -C "${TEST_REPO_DIR}" hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\tpick_one.txt\n100644 blob %s\tpick_two.txt\n' "${one}" "${two}" |
+    git -C "${TEST_REPO_DIR}" mktree)
+  sha=$(git -C "${TEST_REPO_DIR}" commit-tree -m "feat: root with two files" "${tree}")
+  # The pick needs the commit on the source branch: join the unrelated root into development.
+  git -C "${TEST_REPO_DIR}" merge --quiet --allow-unrelated-histories -m "chore: join root" "${sha}"
+
+  run run_script cherry_pick_commits.sh --commit "${sha}" --only pick_one.txt --non-interactive
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"--only matched no files"* ]]
+  git -C "${TEST_REPO_DIR}" show main:pick_one.txt >/dev/null
+  run ! git -C "${TEST_REPO_DIR}" cat-file -e main:pick_two.txt
+}

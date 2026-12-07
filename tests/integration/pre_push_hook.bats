@@ -417,3 +417,32 @@ CONF
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"contains local-only files"* ]]
 }
+
+@test "pre-push blocks a local-only file that only a merge commit adds" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b side
+  echo "side" >"${TEST_REPO_DIR}/side.txt"
+  git -C "${TEST_REPO_DIR}" add side.txt
+  _bypass_commit "feat: add side.txt"
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" merge --quiet --no-ff --no-commit side
+  echo "# Claude" >"${TEST_REPO_DIR}/CLAUDE.md"
+  git -C "${TEST_REPO_DIR}" add CLAUDE.md
+  _bypass_commit "chore: merge side"
+
+  run git -C "${TEST_REPO_DIR}" push origin development
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"contains local-only files"* ]]
+  [[ "${output}" == *"CLAUDE.md"* ]]
+}
+
+@test "pre-push does not flag files a merge takes unchanged from a parent" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b side
+  echo "side" >"${TEST_REPO_DIR}/side.txt"
+  git -C "${TEST_REPO_DIR}" add side.txt
+  _bypass_commit "feat: add side.txt"
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" merge --quiet --no-ff -m "chore: merge side" side
+
+  run git -C "${TEST_REPO_DIR}" push origin development
+  [ "${status}" -eq 0 ]
+}
