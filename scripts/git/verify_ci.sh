@@ -54,7 +54,7 @@ source "${SCRIPT_DIR}/_common.sh"
 
 # A half-applied update can pair this script with older libraries. A missing function exits
 # 127, which the probes below would read as "not applicable" (exit 3): report unverified.
-# cgw_workflow_may_run_on_push is not listed: without it the script only waits.
+# _NEEDS optional: cgw_workflow_may_run_on_push (without it the script only waits).
 _NEEDS=(cgw_active_workflows cgw_default_branch cgw_net_git cgw_pr_view
   cgw_remote_owner_repo cgw_require_gh cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do

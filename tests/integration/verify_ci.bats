@@ -648,17 +648,6 @@ _run_verify_ci_without() {
   [ "${output}" == "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no cgw_require_gh)" ]
 }
 
-@test "verify_ci.sh lists every library function it calls in _NEEDS" {
-  local script="${CGW_PROJECT_ROOT}/scripts/git/verify_ci.sh" listed called
-  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${script}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
-  # cgw_workflow_may_run_on_push is optional: without it the script only waits.
-  called=$(sed '/^_NEEDS=(/,/)/d' "${script}" | grep -v '^[[:space:]]*#' |
-    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u |
-    grep -vx 'cgw_workflow_may_run_on_push')
-  [ -n "${listed}" ]
-  [ "${listed}" == "${called}" ]
-}
-
 @test "a failed gh workflow list is unverified, not 'no workflow triggered': exit 2" {
   install_mock_gh
   export MOCK_GH_WORKFLOWS_EXIT=1

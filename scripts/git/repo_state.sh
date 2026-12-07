@@ -72,14 +72,15 @@ _show_help() {
   echo "  suggestion          Row number 1-11 of the command's suggestion table"
   echo "  suggestion_label    Short label of that row"
   echo ""
-  echo "On failure the output holds inside_repo, error (not-a-repo or no-commits) and,"
+  echo "On failure the output holds inside_repo, error (not-a-repo, no-commits or"
+  echo "tooling-mismatch: scripts/git libraries older than this script) and,"
   echo "when known, branch; the message goes to stderr and the exit code is 1."
   echo ""
   echo "Suggestion labels: 1 finish-in-progress, 2 detached-head, 3 reconcile-upstream,"
   echo "  4 commit, 5 push, 6 pull, 7 sync-diverged, 8 publish-branch, 9 merge-or-pr,"
   echo "  10 restore-stash, 11 clean"
   echo ""
-  echo "Exit codes: 0 report produced, 1 not a repository / no commits, 2 usage error"
+  echo "Exit codes: 0 report produced, 1 not a repository / no commits / tooling mismatch, 2 usage error"
 }
 
 # _rs_add <key> <value> <n|s>
@@ -221,6 +222,14 @@ fi
 
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
+
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_is_local_file)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  _fail_report "tooling-mismatch" "${SCRIPT_DIR} libraries do not match repo_state.sh: no ${_fn}. Update scripts/git."
+done
 
 main() {
   cd "${PROJECT_ROOT}" || {

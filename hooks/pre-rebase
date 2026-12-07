@@ -54,6 +54,16 @@ fi
 # A missing _lib_*.sh makes _common.sh return 1: block rather than run with half the functions.
 source "${CGW_HOME}/scripts/git/_common.sh" || exit 1
 
+# Fail CLOSED on libraries older than this hook (all worktrees share the hook, each can
+# load its own libraries). A missing function exits 127, which a check reads as a plain "no".
+_NEEDS=(cgw_run_local_hook)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "ERROR [pre-rebase]: ${CGW_HOME}/scripts/git does not match this hook: no ${_fn}." >&2
+  echo "  Update scripts/git there, or bypass once with --no-verify." >&2
+  exit 1
+done
+
 # ── Project-local pre-rebase hook extension ───────────────────────────
 # .githooks/ is per-clone and git-ignored in some installs, so a linked worktree has none:
 # fall back to the main worktree's extension, as for the tooling above.

@@ -33,6 +33,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
 
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_branch_is_protected cgw_confirm cgw_net_git cgw_remote_branch_exists
+  cgw_remote_reachable cgw_rev_count cgw_set_non_interactive)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match push_validated.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
+
 init_logging "push_validated"
 ensure_no_stale_index_lock || exit 1
 

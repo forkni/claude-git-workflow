@@ -22,6 +22,15 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/_common.sh"
 
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_confirm)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match setup_attributes.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
+
 # detect_project_types - Scan PROJECT_ROOT for known project type indicators.
 # Sets global flags: has_python, has_touchdesigner, has_glsl, has_rust, has_js, has_go
 detect_project_types() {

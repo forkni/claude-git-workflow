@@ -35,6 +35,17 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
+
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_classify_conflicts cgw_confirm cgw_create_backup_tag cgw_is_tree_clean cgw_net_git
+  cgw_print_conflict_summary cgw_rebase_in_progress cgw_require_clean_tree cgw_rev_count
+  cgw_run_with_lock_retry cgw_set_non_interactive cgw_set_reflog_action)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match rebase_safe.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
 cgw_set_reflog_action "rebase_safe"
 
 init_logging "rebase_safe"

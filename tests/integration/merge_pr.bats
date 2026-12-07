@@ -932,15 +932,6 @@ _push_feature_head() {
   run ! grep -q -- "pr merge" "${GH_LOG}"
 }
 
-@test "merge_pr.sh lists every library function it calls in _NEEDS" {
-  local script="${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh" listed called
-  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${script}" | grep -oE '_?cgw_[a-z0-9_]+' | sort -u)
-  called=$(sed '/^_NEEDS=(/,/)/d' "${script}" | grep -v '^[[:space:]]*#' |
-    grep -oE '(^|[^A-Za-z0-9_])_?cgw_[a-z0-9_]+' | grep -oE '_?cgw_.*' | sort -u)
-  [ -n "${listed}" ]
-  [ "${listed}" == "${called}" ]
-}
-
 @test "--wait-checks logs the checks it reads again at the watch limit" {
   command -v timeout >/dev/null 2>&1 || skip "no timeout command"
   install_mock_gh

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Behaviour changes
+
+- **Every script refuses to run with older libraries**: a half-applied tooling update can pair a new script with an older `_common.sh` or `_lib_*.sh`. A function that is missing exits `127`, and a check that calls it reads that as a plain "no", so the script went on with the check skipped. v0.27.0 added a `_NEEDS` list to `merge_pr.sh`, `verify_ci.sh` and the pre-commit and pre-push hooks. Now every entry script in `scripts/git/` that calls a library function has one, and so does `hooks/pre-rebase`. A script whose list names a missing function prints `[ERROR] <dir> libraries do not match <script>: no <function>. Update scripts/git.` and exits `1`. `repo_state.sh` reports it as `error=tooling-mismatch` (exit `1`). `configure.sh` used to check only `cgw_confirm`. `sync_cgw_tooling.sh` has no list, because it is the step that replaces the older libraries.
+
+### Tests
+
+- `tests/unit/needs_lists.bats` checks every entry script and hook: its `_NEEDS` list names exactly the library functions it calls (less a function marked `# _NEEDS optional:`), and its loop refuses. It replaces the four tests that each checked one file.
+
 ## v0.27.0 (2026-12-07)
 
 > Changes since `v0.26.2`

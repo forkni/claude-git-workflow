@@ -60,12 +60,14 @@ fi
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
 
-# Hard-fail if sourcing didn't expose cgw_confirm — prevents silent skips.
-if ! command -v cgw_confirm >/dev/null 2>&1; then
-  echo "[ERROR] cgw_confirm not loaded — _common.sh source failed." >&2
-  echo "  Re-install CGW or report this as a bug." >&2
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_backup_file cgw_confirm cgw_same_text_ignoring_cr cgw_set_non_interactive)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match configure.sh: no ${_fn}. Update scripts/git." >&2
   exit 1
-fi
+done
 
 # ============================================================================
 # AUTO-DETECTION FUNCTIONS

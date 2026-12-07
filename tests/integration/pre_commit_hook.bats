@@ -195,11 +195,3 @@ EOF
   [[ "${output}" == *"does not match this hook: no cgw_filter_local_files"* ]]
 }
 
-@test "pre-commit lists every library function it calls in _NEEDS" {
-  local hook="${CGW_PROJECT_ROOT}/hooks/pre-commit" listed called
-  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${hook}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
-  called=$(sed '/^_NEEDS=(/,/)/d' "${hook}" | grep -v '^[[:space:]]*#' |
-    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u)
-  [ -n "${listed}" ]
-  [ "${listed}" == "${called}" ]
-}

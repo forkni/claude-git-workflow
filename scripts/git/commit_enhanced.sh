@@ -41,6 +41,20 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/_common.sh"
+
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, and a check that calls it reads that as a plain "no". Refuse instead.
+_NEEDS=(cgw_amend_message_ok cgw_check_commit_message cgw_commit_message_mode
+  cgw_commit_subject_length cgw_confirm cgw_filter_local_files cgw_is_local_file cgw_is_log_path
+  cgw_paths_diverging_from_index cgw_run_format_check cgw_run_lint_check cgw_run_lint_fix
+  cgw_run_markdownlint_check cgw_run_markdownlint_fix cgw_run_staged_checks
+  cgw_run_with_lock_retry cgw_set_non_interactive cgw_set_reflog_action cgw_staged_files_for_lint
+  cgw_staged_files_for_md cgw_staged_paths_diverging_from_index cgw_validated_path_set)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match commit_enhanced.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
 cgw_set_reflog_action "commit_enhanced"
 
 generate_analysis_report() {
