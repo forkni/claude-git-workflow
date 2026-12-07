@@ -203,6 +203,13 @@ EOF
   [ "${got}" = "plain-git args=fetch origin" ]
 }
 
+@test "_cgw_gnu_timeout_available: accepts uutils timeout (Ubuntu's default coreutils)" {
+  _install_gnu_timeout_stub
+  sed -i 's/GNU coreutils/uutils coreutils/' "${MOCK_BIN_DIR}/timeout"
+  PATH="${MOCK_BIN_DIR}:${PATH}"
+  _cgw_gnu_timeout_available
+}
+
 @test "_cgw_gnu_timeout_available: re-probes when the timeout on PATH changes" {
   local rc=0
   _install_windows_timeout_stub

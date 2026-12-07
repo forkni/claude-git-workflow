@@ -49,6 +49,19 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
+
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, which the checks below read as "no": the watch would run with no limit, and a missing
+# workflow reader would make CI look absent. Refuse instead.
+_NEEDS=(_cgw_gnu_timeout_available cgw_active_workflows cgw_branch_is_protected cgw_confirm
+  cgw_create_backup_tag cgw_is_tree_clean cgw_net_git cgw_pr_view cgw_remote_owner_repo
+  cgw_require_gh cgw_set_non_interactive cgw_tree_dirty_paths cgw_workflow_may_run_on_pr)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match merge_pr.sh: no ${_fn}. Update scripts/git." >&2
+  exit 1
+done
+
 ensure_no_stale_index_lock || exit 1
 
 # _pr_view <number> <json-field> <jq-expr> -- cgw_pr_view (_common.sh) against this repo
@@ -543,21 +556,35 @@ main() {
       echo "PR #${pr_number} checks pending -- waiting (gh pr checks --watch, up to ${watch_max}s)" | tee -a "${logfile}"
       # The watch has no end of its own: a job that GitHub never moves out of "pending" kept it
       # waiting while every other check was green. `timeout` exits 124 at the limit; without
-      # `timeout` on PATH, or with a limit of 0, the watch runs with no limit as before.
-      if [[ ${watch_max} -gt 0 ]] && command -v timeout >/dev/null 2>&1; then
-        timeout "${watch_max}" gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
-        checks_rc=${PIPESTATUS[0]}
-      else
-        gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
-        checks_rc=${PIPESTATUS[0]}
+      # GNU `timeout` on PATH (Windows timeout.exe is not one), or with a limit of 0, the watch
+      # runs with no limit as before. As in cgw_net_git, an interactive run needs --foreground
+      # so that Ctrl-C still reaches the watch.
+      local -a watch_wrap=()
+      if [[ ${watch_max} -gt 0 ]] && _cgw_gnu_timeout_available; then
+        watch_wrap=(timeout)
+        [[ ${non_interactive} -eq 1 ]] || watch_wrap+=(--foreground)
+        watch_wrap+=("${watch_max}")
       fi
+      ${watch_wrap[@]+"${watch_wrap[@]}"} gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
+      checks_rc=${PIPESTATUS[0]}
       if [[ ${checks_rc} -eq 124 ]]; then
-        local stuck
-        stuck=$(gh pr checks "${pr_number}" --repo "${pr_repo}" 2>/dev/null | awk -F'\t' '$2 == "pending" { print $1 }' | paste -sd, -)
-        err_tee "[ERROR] PR #${pr_number} checks are still pending after ${watch_max}s (CGW_PR_CHECKS_WATCH_SECONDS): ${stuck:-names not read}"
-        err_tee "[ERROR] Rerun the stuck job on GitHub and retry, or merge with --skip-checks if the other checks are green"
-        log_section_end "PR CHECKS" "${logfile}" "1"
-        exit 1
+        # The limit can end the watch in the moment the last check completes: read the result
+        # again. Exit 0 goes on to the merge, and a failed check gets the usual refusal below.
+        checks_out=$(gh pr checks "${pr_number}" --repo "${pr_repo}" 2>&1)
+        checks_rc=$?
+        {
+          echo "Checks at the watch limit (gh pr checks exit ${checks_rc}):"
+          echo "${checks_out}"
+        } >>"${logfile}"
+        if [[ ${checks_rc} -eq 8 ]]; then
+          local stuck
+          stuck=$(printf '%s\n' "${checks_out}" | awk -F'\t' '$2 == "pending" { print $1 }' | paste -sd, -)
+          err_tee "[ERROR] PR #${pr_number} checks are still pending after ${watch_max}s (CGW_PR_CHECKS_WATCH_SECONDS): ${stuck:-names not read}"
+          err_tee "[ERROR] Rerun the stuck job on GitHub, then retry. --skip-checks skips every check, not only this job:"
+          err_tee "[ERROR] use it only after you confirm that every other check is green"
+          log_section_end "PR CHECKS" "${logfile}" "1"
+          exit 1
+        fi
       fi
     fi
     if [[ ${checks_rc} -ne 0 ]]; then

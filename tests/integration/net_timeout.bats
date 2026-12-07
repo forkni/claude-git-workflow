@@ -19,7 +19,7 @@ setup() {
   # whole file where the timeout on PATH is not GNU's (nothing to test there).
   local banner
   banner="$(timeout --version 2>/dev/null | head -n 1)" || banner=""
-  [[ "${banner}" == *"GNU coreutils"* ]] || skip "timeout on PATH is not GNU coreutils"
+  [[ "${banner}" == *"GNU coreutils"* || "${banner}" == *"uutils coreutils"* ]] || skip "timeout on PATH is not a coreutils one"
   export CGW_NET_TIMEOUT=1
 }
 

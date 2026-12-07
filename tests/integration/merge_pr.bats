@@ -478,7 +478,46 @@ _setup_remote_merge() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"still pending after 1s"* ]]
   [[ "${output}" == *": secrets"* ]]
+  [[ "${output}" == *"--skip-checks skips every check"* ]]
   run ! grep -q -- "pr merge" "${GH_LOG}"
+}
+
+@test "--wait-checks merges when the checks are green at the watch limit" {
+  command -v timeout >/dev/null 2>&1 || skip "no timeout command"
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_WATCH_SLEEP=20
+  export MOCK_GH_CHECKS_AFTER_WATCH_EXIT=0
+  export CGW_PR_CHECKS_WATCH_SECONDS=1
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"still pending after"* ]]
+  grep -q -- "pr merge 42" "${GH_LOG}"
+}
+
+@test "--wait-checks refuses when a check failed at the watch limit" {
+  command -v timeout >/dev/null 2>&1 || skip "no timeout command"
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_WATCH_SLEEP=20
+  export MOCK_GH_CHECKS_AFTER_WATCH_EXIT=1
+  export CGW_PR_CHECKS_WATCH_SECONDS=1
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"checks are not green"* ]]
+  run ! grep -q -- "pr merge" "${GH_LOG}"
+}
+
+@test "CGW_PR_CHECKS_WATCH_SECONDS=0 watches with no limit" {
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_WATCH_SLEEP=2
+  export MOCK_GH_CHECKS_AFTER_WATCH_EXIT=0
+  export CGW_PR_CHECKS_WATCH_SECONDS=0
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"up to 0s"* ]]
+  grep -q -- "pr merge 42" "${GH_LOG}"
 }
 
 @test "--skip-checks merges despite failing checks and warns" {
@@ -848,4 +887,71 @@ _push_feature_head() {
   run _run_merge_pr 42
   [ "${status}" -eq 0 ]
   grep -q -- "pr merge 42" "${GH_LOG}"
+}
+
+@test "--wait-checks does not use a timeout that is not GNU's (Windows timeout.exe)" {
+  install_mock_gh
+  printf '#!/usr/bin/env bash\necho "ERROR: Invalid syntax." >&2\nexit 1\n' >"${MOCK_BIN_DIR}/timeout"
+  chmod +x "${MOCK_BIN_DIR}/timeout"
+  export MOCK_GH_CHECKS_EXIT=8
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 0 ]
+  grep -q -- "pr merge 42" "${GH_LOG}"
+}
+
+@test "--wait-checks keeps the watch in the foreground in an interactive run" {
+  install_mock_gh
+  # A GNU-looking timeout that logs its arguments and runs the command with no limit.
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'if [[ "$1" == "--version" ]]; then echo "timeout (GNU coreutils) 9.0"; exit 0; fi' \
+    "echo \"\$*\" >>\"${MOCK_BIN_DIR}/timeout.log\"" \
+    'while [[ "$1" == --* ]]; do shift; done' \
+    'shift' \
+    'exec "$@"' >"${MOCK_BIN_DIR}/timeout"
+  chmod +x "${MOCK_BIN_DIR}/timeout"
+  export MOCK_GH_CHECKS_EXIT=8
+  run bash -c "cd '${TEST_REPO_DIR}' && printf 'y\ny\n' |
+    SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${TEST_REPO_DIR}' CGW_NON_INTERACTIVE=0 \
+      bash '${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh' 42 --wait-checks 2>&1"
+  [ "${status}" -eq 0 ]
+  grep -q -- "^--foreground .*gh pr checks 42" "${MOCK_BIN_DIR}/timeout.log"
+}
+
+# ── Older libraries than the script (a half-applied tooling update) ───────────
+
+@test "merge_pr.sh refuses when a library function it calls is missing" {
+  install_mock_gh
+  local lib="${MOCK_BIN_DIR}/oldlib"
+  mkdir -p "${lib}"
+  cp "${CGW_PROJECT_ROOT}"/scripts/git/*.sh "${lib}/"
+  printf '\nunset -f _cgw_gnu_timeout_available\n' >>"${lib}/_common.sh"
+  export MOCK_GH_CHECKS_EXIT=8
+  run bash -c "cd '${TEST_REPO_DIR}' && PROJECT_ROOT='${TEST_REPO_DIR}' CGW_NON_INTERACTIVE=1 bash '${lib}/merge_pr.sh' 42 --wait-checks 2>&1"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"do not match merge_pr.sh: no _cgw_gnu_timeout_available"* ]]
+  run ! grep -q -- "pr merge" "${GH_LOG}"
+}
+
+@test "merge_pr.sh lists every library function it calls in _NEEDS" {
+  local script="${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh" listed called
+  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${script}" | grep -oE '_?cgw_[a-z0-9_]+' | sort -u)
+  called=$(sed '/^_NEEDS=(/,/)/d' "${script}" | grep -v '^[[:space:]]*#' |
+    grep -oE '(^|[^A-Za-z0-9_])_?cgw_[a-z0-9_]+' | grep -oE '_?cgw_.*' | sort -u)
+  [ -n "${listed}" ]
+  [ "${listed}" == "${called}" ]
+}
+
+@test "--wait-checks logs the checks it reads again at the watch limit" {
+  command -v timeout >/dev/null 2>&1 || skip "no timeout command"
+  install_mock_gh
+  export MOCK_GH_CHECKS_EXIT=8
+  export MOCK_GH_CHECKS_OUTPUT=$'lint\tpass\t25s\turl\nsecrets\tpending\t8s\turl'
+  export MOCK_GH_CHECKS_WATCH_SLEEP=20
+  export CGW_PR_CHECKS_WATCH_SECONDS=1
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 1 ]
+  local log
+  log=$(ls -t "${TEST_REPO_DIR}"/logs/merge_pr_*.log | head -1)
+  grep -q "Checks at the watch limit" "${log}"
+  [ "$(grep -c $'^secrets\tpending' "${log}")" -ge 2 ]
 }

@@ -405,3 +405,15 @@ CONF
   [ -n "${listed}" ]
   [ "${listed}" == "${called}" ]
 }
+
+@test "pre-push blocks a local-only file in a repo's first commit" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet --orphan fresh
+  git -C "${TEST_REPO_DIR}" rm -r --quiet --cached .
+  echo "# Claude" >"${TEST_REPO_DIR}/CLAUDE.md"
+  git -C "${TEST_REPO_DIR}" add CLAUDE.md
+  _bypass_commit "docs: first commit with CLAUDE.md"
+
+  run git -C "${TEST_REPO_DIR}" push origin fresh
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"contains local-only files"* ]]
+}

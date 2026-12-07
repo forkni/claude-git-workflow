@@ -631,3 +631,11 @@ _run_verify_ci_without() {
   [ -n "${listed}" ]
   [ "${listed}" == "${called}" ]
 }
+
+@test "a failed gh workflow list is unverified, not 'no workflow triggered': exit 2" {
+  install_mock_gh
+  export MOCK_GH_WORKFLOWS_EXIT=1
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == "CI: unverified"* ]]
+}
