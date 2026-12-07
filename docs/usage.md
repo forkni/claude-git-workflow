@@ -281,6 +281,13 @@ Only untracked paths are removed. A match that git tracks (a `crash.py`, a `Back
 
 Skill and command copies are discovered from `git ls-files` (`*/auto-git-workflow/SKILL.md`, `*/auto-git-workflow-cmd/SKILL.md`, `*/commands/auto-git-workflow-cmd.md`), so sync and `--check` need no configuration and work in CI, where the gitignored `.cgw.conf` is absent. Without `--from`, `--check` compares the copies against the first one found (the command copy after its link rewrite) and needs no CGW checkout, so it can run in a CI job. `--extra-skill-dst` / `--extra-cmd-dst` only seed a new copy on the first sync.
 
+From the claude-git-workflow checkout, `sync_downstream.sh` runs that sync for you in every repo listed in `CGW_SYNC_TARGETS`, from a clean export of a tag, and pushes one `chore/sync-cgw-<tag>` branch per repo, ready for a PR. `create_release.sh --push` runs it after the tag push. A path missing on this machine is skipped, so one value can list the clone on each machine:
+
+```bash
+./scripts/git/sync_downstream.sh --ref v1.2.3     # after a release; create_release.sh --push does this
+./scripts/git/sync_downstream.sh --dry-run        # what each repo would get
+```
+
 ### Repository health check
 
 ```bash

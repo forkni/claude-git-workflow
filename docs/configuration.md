@@ -112,6 +112,7 @@ cp cgw.conf.example .cgw.conf
 | `CGW_MERGE_IGNORE_WHITESPACE` | `0` | Set to `1` to ignore whitespace differences during merge |
 | `CGW_SIGN_COMMITS` | `0` | Set to `1` to GPG/SSH-sign all commits (`git commit -S`). Overridable per-call with `--sign`/`--no-sign`. |
 | `CGW_SIGN_TAGS` | `0` | Set to `1` to create signed annotated tags (`git tag -s`). Overridable per-call with `--sign`/`--no-sign`. |
+| `CGW_SYNC_TARGETS` | `` | In a claude-git-workflow checkout only: space-separated paths of the repos that vendor this tooling. After `create_release.sh --push`, `sync_downstream.sh` pushes a sync branch to each one. A path missing on this machine is skipped. Empty = no downstream sync |
 | `CGW_ALLOW_REBASE_PUBLISHED` | `0` | Set to `1` to allow rebasing commits already pushed (disables `pre-rebase` hook guard) |
 | `CGW_AUTO_REMOVE_INDEX_LOCK` | `1` | Set to `0` to only warn about an abandoned `.git/index.lock` instead of removing it (removal is always refused while a rebase/merge/cherry-pick/revert/bisect is in progress) |
 | `CGW_INDEX_LOCK_MAX_AGE_SECONDS` | `30` | Age in seconds past which an `index.lock` counts as abandoned |

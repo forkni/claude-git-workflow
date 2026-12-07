@@ -241,6 +241,7 @@ CGW_PROTECTED_BRANCHES||computed|fill|conf
 CGW_MERGE_MODE|direct|enum:direct/pr|fill|conf
 CGW_SIGN_COMMITS|0|bool|fill|conf
 CGW_SIGN_TAGS|0|bool|fill|conf
+CGW_SYNC_TARGETS||str|fill|conf
 CGW_ALLOW_REBASE_PUBLISHED|0|bool|fill|conf
 CGW_AUTO_REMOVE_INDEX_LOCK|1|bool|fill|conf
 CGW_INDEX_LOCK_MAX_AGE_SECONDS|30|int|fill|conf

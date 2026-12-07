@@ -456,7 +456,8 @@ Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, the repo'
 |------|---------|
 | `<version>` | Semver string, e.g. `v1.2.3` (required) |
 | `--message <msg>` | Custom tag annotation message |
-| `--push` | Push tag to origin immediately |
+| `--push` | Push tag to origin immediately; then, when `CGW_SYNC_TARGETS` is set, run `sync_downstream.sh --ref <version>` (exit `3`: tag pushed, sync failed) |
+| `--no-sync` | Skip that downstream sync |
 | `--sign` | Create a GPG/SSH-signed tag (`git tag -s`); recommended by Pro Git |
 | `--no-sign` | Annotated only, even if `CGW_SIGN_TAGS=1` |
 | `--non-interactive` | Skip confirmation prompts |
@@ -465,6 +466,15 @@ Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, the repo'
 The script only tags and pushes. For the checks that belong around it (CI on the release commit,
 version bump, changelog, rollback plan before tagging; tag CI and asset smoke check after), see
 [release-checklist.md](release-checklist.md).
+
+**`sync_downstream.sh`** — Push a CGW release to the repos that vendor it (run in the claude-git-workflow checkout)
+
+```bash
+./scripts/git/sync_downstream.sh --ref v1.2.3               # every repo in CGW_SYNC_TARGETS
+./scripts/git/sync_downstream.sh --dry-run ../claude-dotfiles   # one repo, change nothing
+```
+
+For each repo it makes a worktree off the repo's default branch, runs `sync_cgw_tooling.sh` there from a clean export of `--ref` (default `HEAD`) with none of this checkout's `CGW_*` settings, and pushes `chore/sync-cgw-<tag or short sha>` with that repo's `push_validated.sh`. It prints a PR text draft (in `logs/`) and the `create_pr.sh` command; it never opens the PR. Skipped: a path missing on this machine, a second path with the same origin URL, a branch already on origin. A repo already current gets no branch. It refuses to push when the sync commit records the temporary worktree path (a tracked `.agents/hooks.json`): untrack that file in the repo. `create_release.sh --push` runs it when `CGW_SYNC_TARGETS` is set. Exit `0` every repo synced, current or skipped; `1` a repo failed (its worktree is kept and named); `2` usage error.
 
 **`recover.sh`** — Reflog and dangling-commit recovery
 
@@ -805,6 +815,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` �
 | `CGW_COMMIT_SUBJECT_HARD_LEN=<n>` | Subject length past which the commit, `undo_last.sh amend-message` and the pre-push hook are blocked (default: `72`, `git log --oneline`/GitHub truncation point) |
 | `CGW_ENFORCE_SUBJECT_LENGTH=0` | Make the hard cap advisory-only instead of blocking (default: `1` = blocking) |
 | `CGW_SIGN_TAGS=1` | Create signed annotated tags (`create_release.sh`); overridable per-call with `--sign`/`--no-sign` |
+| `CGW_SYNC_TARGETS=<paths>` | claude-git-workflow checkout only: space-separated repo paths that `sync_downstream.sh` (and `create_release.sh --push`) pushes a sync branch to; a path missing on this machine is skipped |
 | `CGW_ALLOW_REBASE_PUBLISHED=1` | Allow rebasing commits already pushed to remote; disables `pre-rebase` hook guard |
 | `CGW_SKIP_LINT=1` | Skip pre-push lint check (`push_validated.sh`) |
 | `CGW_SKIP_MD_LINT=1` | Skip markdown lint step only (`push_validated.sh`) |

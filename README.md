@@ -123,7 +123,7 @@ See [Claude Code Integration](docs/claude-code-integration.md) for detailed conf
 
 ## What's Included
 
-CGW provides 34 user-facing scripts and 6 internal core modules in `scripts/git/`:
+CGW provides 35 user-facing scripts and 6 internal core modules in `scripts/git/`:
 
 | Script | Purpose |
 |--------|---------|
@@ -157,6 +157,7 @@ CGW provides 34 user-facing scripts and 6 internal core modules in `scripts/git/
 | `changelog_generate.sh` | Generate categorized Markdown/text changelog from conventional commits (`--version`, `--prepend` for cumulative `CHANGELOG.md`) |
 | `md_toc.sh` | Offline Markdown table-of-contents generator/inserter with GitHub-compatible anchor slugs (`--insert`, `--check`, `--all`) |
 | `sync_cgw_tooling.sh` | Refresh a project's vendored CGW scripts, hooks and skill/command copies from a CGW checkout as one `chore: sync CGW git tooling` commit; tracked skill/command copies are discovered via `git ls-files` (`--extra-skill-dst`, `--extra-cmd-dst` only seed a new copy). `--check` is a read-only drift report (exit 1 on drift, no CGW checkout needed, CI-safe; add `--from <cgw>` to also flag staleness) |
+| `sync_downstream.sh` | In the CGW checkout: run `sync_cgw_tooling.sh` from a clean export of a tag in each repo of `CGW_SYNC_TARGETS` and push one `chore/sync-cgw-<tag>` branch per repo, ready for a PR; `create_release.sh --push` runs it |
 | `undo_last.sh` | Undo last commit (keeps changes staged), unstage files, discard changes, or amend commit message |
 | `recover.sh` | Reflog exploration, dangling-commit discovery (`git fsck`), and safe branch restoration from any SHA |
 | `worktree_manage.sh` | Linked worktree management: list (`--status`: merged / changed / untracked / ahead / PR per worktree), add, link CGW tooling into worktrees, remove (dry-run default), remove-merged (bulk-remove clean merged worktrees and `git branch -d` their branches), prune stale metadata |
