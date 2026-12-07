@@ -923,7 +923,7 @@ _push_feature_head() {
   install_mock_gh
   local lib="${MOCK_BIN_DIR}/oldlib"
   mkdir -p "${lib}"
-  cp "${CGW_PROJECT_ROOT}"/scripts/git/*.sh "${lib}/"
+  cp -R "${CGW_PROJECT_ROOT}"/scripts/git/. "${lib}/"
   printf '\nunset -f _cgw_gnu_timeout_available\n' >>"${lib}/_common.sh"
   export MOCK_GH_CHECKS_EXIT=8
   run bash -c "cd '${TEST_REPO_DIR}' && PROJECT_ROOT='${TEST_REPO_DIR}' CGW_NON_INTERACTIVE=1 bash '${lib}/merge_pr.sh' 42 --wait-checks 2>&1"

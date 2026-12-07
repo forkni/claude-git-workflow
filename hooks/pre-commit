@@ -47,7 +47,7 @@ _NEEDS=(cgw_filter_local_files cgw_lint_plan cgw_run_format_check cgw_run_lint_c
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
   echo "ERROR [pre-commit]: ${CGW_HOME}/scripts/git does not match this hook: no ${_fn}." >&2
-  echo "  Update scripts/git there, or bypass once with --no-verify." >&2
+  echo "  Update scripts/git there (./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>), or bypass once with --no-verify." >&2
   exit 1
 done
 

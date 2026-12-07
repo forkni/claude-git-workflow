@@ -228,7 +228,7 @@ source "${SCRIPT_DIR}/_common.sh"
 _NEEDS=(cgw_is_local_file)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  _fail_report "tooling-mismatch" "${SCRIPT_DIR} libraries do not match repo_state.sh: no ${_fn}. Update scripts/git."
+  _fail_report "tooling-mismatch" "${SCRIPT_DIR} libraries do not match repo_state.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>"
 done
 
 main() {

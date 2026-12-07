@@ -624,7 +624,7 @@ _run_verify_ci_without() {
   local fn="${1}" lib="${MOCK_BIN_DIR}/oldlib"
   shift
   mkdir -p "${lib}"
-  cp "${CGW_PROJECT_ROOT}"/scripts/git/*.sh "${lib}/"
+  cp -R "${CGW_PROJECT_ROOT}"/scripts/git/. "${lib}/"
   printf '\nunset -f %s\n' "${fn}" >>"${lib}/_common.sh"
   (
     cd "${TEST_REPO_DIR}" || exit 1

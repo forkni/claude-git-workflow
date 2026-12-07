@@ -58,7 +58,7 @@ _NEEDS=(_cgw_gnu_timeout_available cgw_active_workflows cgw_branch_is_protected 
   cgw_require_gh cgw_set_non_interactive cgw_tree_dirty_paths cgw_workflow_may_run_on_pr)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
-  echo "[ERROR] ${SCRIPT_DIR} libraries do not match merge_pr.sh: no ${_fn}. Update scripts/git." >&2
+  echo "[ERROR] ${SCRIPT_DIR} libraries do not match merge_pr.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
   exit 1
 done
 

@@ -2,6 +2,11 @@
 # Every entry script in scripts/git/ and every git hook that calls a library function lists
 # it in _NEEDS and refuses to run when one is missing. A half-applied tooling update pairs a
 # new script with older libraries; a missing function exits 127, which a check reads as "no".
+#
+# Limits: a definition counts only in scripts/git/_*.sh, and a call only by its literal name
+# (not through a variable). The guard covers cgw_* names; the unprefixed helpers below
+# predate it and have shipped since v0.3.2, so every supported library has them. The
+# frozen list makes any new library function take the cgw_ prefix, and so the guard.
 
 bats_require_minimum_version 1.5.0
 
@@ -32,6 +37,19 @@ _wanted() {
 
 # _listed <file>: the functions in its _NEEDS list
 _listed() { _needs_block "$1" print | { grep -oE '_?cgw_[a-z0-9_]+' || true; } | sort -u; }
+
+@test "a new library function takes the cgw_ prefix: the unprefixed ones are frozen" {
+  local frozen="_detect_project_root ensure_no_stale_index_lock err err_tee get_lint_exclusions
+get_python_path get_timestamp init_logging log_message log_section_end log_section_start
+log_summary_table run_git_with_logging run_tool_with_logging validate_branch_pair" have
+  have=$(sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(\).*/\1/p' \
+    "${ROOT}"/scripts/git/_*.sh | grep -vE '^_?cgw_' | LC_ALL=C sort -u | tr '\n' ' ')
+  [ "${have}" == "$(tr ' ' '\n' <<<"${frozen//$'\n'/ }" | LC_ALL=C sort -u | tr '\n' ' ')" ] || {
+    echo "library functions without the cgw_ prefix: ${have}"
+    echo "name a new one cgw_<name>, so _NEEDS covers it"
+    false
+  }
+}
 
 @test "the library function list is not empty" {
   [ "$(wc -l <"${LIB_FNS}")" -gt 20 ]
@@ -69,7 +87,7 @@ _listed() { _needs_block "$1" print | { grep -oE '_?cgw_[a-z0-9_]+' || true; } |
 @test "a script refuses when a library function it lists is missing" {
   local lib="${BATS_TEST_TMPDIR}/oldlib"
   mkdir -p "${lib}"
-  cp "${ROOT}"/scripts/git/*.sh "${lib}/"
+  cp -R "${ROOT}"/scripts/git/. "${lib}/"
   printf '\nunset -f cgw_default_branch\n' >>"${lib}/_common.sh"
   run bash -c "cd '${ROOT}' && CGW_NON_INTERACTIVE=1 bash '${lib}/branch_diff.sh' 2>&1"
   [ "${status}" -eq 1 ]
@@ -79,7 +97,7 @@ _listed() { _needs_block "$1" print | { grep -oE '_?cgw_[a-z0-9_]+' || true; } |
 @test "repo_state.sh reports a missing library function as error=tooling-mismatch" {
   local lib="${BATS_TEST_TMPDIR}/oldlib"
   mkdir -p "${lib}"
-  cp "${ROOT}"/scripts/git/*.sh "${lib}/"
+  cp -R "${ROOT}"/scripts/git/. "${lib}/"
   printf '\nunset -f cgw_is_local_file\n' >>"${lib}/_common.sh"
   run --separate-stderr bash -c "cd '${ROOT}' && bash '${lib}/repo_state.sh'"
   [ "${status}" -eq 1 ]

@@ -59,7 +59,7 @@ _NEEDS=(cgw_branch_is_freeform cgw_branch_is_guarded cgw_branch_matches_freeform
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
   echo "ERROR [pre-push]: ${CGW_HOME}/scripts/git does not match this hook: no ${_fn}." >&2
-  echo "  Update scripts/git there, or bypass once with --no-verify." >&2
+  echo "  Update scripts/git there (./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>), or bypass once with --no-verify." >&2
   exit 1
 done
 
