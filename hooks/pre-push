@@ -164,11 +164,13 @@ if [[ -n "${PUSH_INPUT}" ]]; then
         _rbranch="${_rbranch#*/}"
         cgw_branch_is_guarded "${_rbranch}" && _GUARDED_REFS+=("${_rref}")
       done < <(git for-each-ref --format='%(refname)' refs/remotes 2>/dev/null)
-      # No guarded remote branch yet (a new remote, or one with feature branches only): there
-      # is no vetted baseline, so skip what any remote already has, as the checks below do.
-      # Otherwise the first push would scan the whole history, old imported commits included.
-      _AUTOSQUASH_NOT=(--not "${_GUARDED_REFS[@]+"${_GUARDED_REFS[@]}"}")
-      ((${#_GUARDED_REFS[@]} == 0)) && _AUTOSQUASH_NOT=("${_EXCLUDE[@]+"${_EXCLUDE[@]}"}")
+      # With no guarded branch on the remote pushed to, nothing is vetted yet: the whole
+      # history is checked (a fixup on a remote feature branch must not slip through), and
+      # the refusal says how to publish an old commit that cannot be squashed.
+      _FIRST_GUARDED=1
+      for _rref in "${_GUARDED_REFS[@]+"${_GUARDED_REFS[@]}"}"; do
+        [[ "${_rref}" == "refs/remotes/${1:-}/"* ]] && _FIRST_GUARDED=0
+      done
       while read -r COMMIT MSG; do
         cgw_is_autosquash_subject "${MSG}" || continue
         {
@@ -178,15 +180,15 @@ if [[ -n "${PUSH_INPUT}" ]]; then
           echo ""
           echo "Squash it first: ./scripts/git/rebase_safe.sh --squash-last <N> --autosquash --non-interactive"
           echo "Or push it to a feature branch and squash it there before the merge."
-          if [[ -z "$(git for-each-ref --count=1 --format='%(refname)' refs/remotes 2>/dev/null)" ]]; then
-            echo "The remote has no branches yet, so the whole history was checked. An old commit"
-            echo "cannot be squashed without rewriting history: to publish it as it is, push once"
-            echo "with --no-verify."
+          if ((_FIRST_GUARDED)); then
+            echo "${1:-The remote} has no protected branch yet, so the whole history was checked. An"
+            echo "old commit cannot be squashed without rewriting history: to publish it as it is,"
+            echo "push once with --no-verify."
           fi
           echo ""
         } >&2
         exit 1
-      done < <(git log --no-merges --format='%H %s' "${RANGE}" "${_AUTOSQUASH_NOT[@]+"${_AUTOSQUASH_NOT[@]}"}" 2>/dev/null)
+      done < <(git log --no-merges --format='%H %s' "${RANGE}" --not "${_GUARDED_REFS[@]+"${_GUARDED_REFS[@]}"}" 2>/dev/null)
     fi
 
     [[ -z "${COMMITS}" ]] && continue

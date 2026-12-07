@@ -366,6 +366,7 @@ CONF
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"autosquash commit"* ]]
   [[ "${output}" == *"--autosquash"* ]]
+  [[ "${output}" != *"no protected branch yet"* ]]
 }
 
 @test "pre-push blocks a fixup! commit that reaches main after a push to a feature branch" {
@@ -385,8 +386,8 @@ CONF
   [[ "${output}" == *"autosquash commit"* ]]
 }
 
-# A remote with no guarded branch has no vetted baseline. The first push of a guarded branch
-# skips what the remote already has (old history under other refs), instead of scanning it all.
+# A remote with no guarded branch has no vetted baseline: the first push of a guarded branch
+# checks the whole history, and the refusal says how to publish an old commit.
 _fresh_remote_with_old_fixup() {
   git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/old main
   echo "old" >"${TEST_REPO_DIR}/old.txt"
@@ -401,7 +402,7 @@ _fresh_remote_with_old_fixup() {
   git -C "${TEST_REPO_DIR}" remote add origin "${fresh}"
 }
 
-@test "pre-push skips an old fixup! the remote already has when it has no guarded branch" {
+@test "pre-push blocks a fixup! from a remote feature branch on the first push of a guarded branch" {
   _fresh_remote_with_old_fixup
   git -C "${TEST_REPO_DIR}" push --quiet --no-verify origin feat/old
   # main is the guarded branch here (the fixture sets no source branch).
@@ -411,7 +412,9 @@ _fresh_remote_with_old_fixup() {
   _bypass_commit "feat: add new.txt"
 
   run git -C "${TEST_REPO_DIR}" push origin main
-  [ "${status}" -eq 0 ]
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+  [[ "${output}" == *"origin has no protected branch yet"* ]]
 }
 
 @test "pre-push checks the whole history on an empty remote and says how to publish it" {
@@ -421,7 +424,7 @@ _fresh_remote_with_old_fixup() {
   run git -C "${TEST_REPO_DIR}" push origin main
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"autosquash commit"* ]]
-  [[ "${output}" == *"The remote has no branches yet"* ]]
+  [[ "${output}" == *"origin has no protected branch yet"* ]]
 }
 
 # ── Older libraries than the hook (hooks are shared by all worktrees) ─────────
