@@ -155,7 +155,8 @@ EOF
 #                         $MOCK_GH_POSTMERGE_STATE (default MERGED, e.g. set QUEUED/OPEN for a merge queue)
 #   - `gh pr checks N`  → exits $MOCK_GH_CHECKS_EXIT (default 0; 8 = pending, 1 = failing),
 #                         printing $MOCK_GH_CHECKS_OUTPUT first (e.g. "no checks reported ...");
-#                         with --watch exits $MOCK_GH_CHECKS_WATCH_EXIT (default 0)
+#                         with --watch exits $MOCK_GH_CHECKS_WATCH_EXIT (default 0), after
+#                         $MOCK_GH_CHECKS_WATCH_SLEEP seconds when that is set (a watch with no end)
 #   - `gh pr view --json headRefOid` → default 1111...1; with MOCK_GH_HEAD_CATCHUP_AFTER=K the
 #                         first K views return MOCK_GH_PR_HEADREFOID, later ones MOCK_GH_HEAD_CATCHUP_SHA
 #   - `gh pr view --json commits` → latest commit's date (default 2020-01-01T00:00:00Z, i.e. old)
@@ -267,7 +268,10 @@ if [[ "\$1" == "pr" && "\$2" == "checks" ]]; then
       printf '%b\n' "\$out"
       exit 0
       ;;
-    *" --watch "*) exit \${MOCK_GH_CHECKS_WATCH_EXIT:-0} ;;
+    *" --watch "*)
+      [[ -n "\${MOCK_GH_CHECKS_WATCH_SLEEP:-}" ]] && sleep "\$MOCK_GH_CHECKS_WATCH_SLEEP"
+      exit \${MOCK_GH_CHECKS_WATCH_EXIT:-0}
+      ;;
   esac
   [[ -n "\${MOCK_GH_CHECKS_OUTPUT:-}" ]] && echo "\$MOCK_GH_CHECKS_OUTPUT"
   exit \${MOCK_GH_CHECKS_EXIT:-0}
