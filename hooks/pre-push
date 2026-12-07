@@ -186,7 +186,7 @@ if [[ -n "${PUSH_INPUT}" ]]; then
     # ── [1] Local-only file check ──────────────────────────────────────────
     for COMMIT in ${COMMITS}; do
       mapfile -t PROBLEM < <(
-        git diff-tree --no-commit-id -r --name-only --diff-filter=AM "${COMMIT}" 2>/dev/null |
+        git diff-tree --root --no-commit-id -r --name-only --diff-filter=AM "${COMMIT}" 2>/dev/null |
           cgw_filter_local_files || true
       )
       if ((${#PROBLEM[@]} > 0)); then

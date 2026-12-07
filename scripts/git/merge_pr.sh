@@ -543,14 +543,17 @@ main() {
       echo "PR #${pr_number} checks pending -- waiting (gh pr checks --watch, up to ${watch_max}s)" | tee -a "${logfile}"
       # The watch has no end of its own: a job that GitHub never moves out of "pending" kept it
       # waiting while every other check was green. `timeout` exits 124 at the limit; without
-      # `timeout` on PATH, or with a limit of 0, the watch runs with no limit as before.
-      if [[ ${watch_max} -gt 0 ]] && command -v timeout >/dev/null 2>&1; then
-        timeout "${watch_max}" gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
-        checks_rc=${PIPESTATUS[0]}
-      else
-        gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
-        checks_rc=${PIPESTATUS[0]}
+      # GNU `timeout` on PATH (Windows timeout.exe is not one), or with a limit of 0, the watch
+      # runs with no limit as before. As in cgw_net_git, an interactive run needs --foreground
+      # so that Ctrl-C still reaches the watch.
+      local -a watch_wrap=()
+      if [[ ${watch_max} -gt 0 ]] && _cgw_gnu_timeout_available; then
+        watch_wrap=(timeout)
+        [[ ${non_interactive} -eq 1 ]] || watch_wrap+=(--foreground)
+        watch_wrap+=("${watch_max}")
       fi
+      ${watch_wrap[@]+"${watch_wrap[@]}"} gh pr checks "${pr_number}" --repo "${pr_repo}" --watch --fail-fast 2>&1 | tee -a "${logfile}"
+      checks_rc=${PIPESTATUS[0]}
       if [[ ${checks_rc} -eq 124 ]]; then
         local stuck
         stuck=$(gh pr checks "${pr_number}" --repo "${pr_repo}" 2>/dev/null | awk -F'\t' '$2 == "pending" { print $1 }' | paste -sd, -)

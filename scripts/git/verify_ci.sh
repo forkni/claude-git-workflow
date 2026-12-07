@@ -139,15 +139,18 @@ _ci_active_workflows() {
 }
 
 # _ci_no_runs <what> -- nothing registered: exit 3 when the repo has no active workflow,
-# else exit 2 (CI exists but nothing ran for this commit).
+# else exit 2 (CI exists but nothing ran for this commit, or the workflow list could not
+# be read, so it is not known whether CI exists).
 _ci_no_runs() {
   local what="${1}" active
-  active=$(_ci_active_workflows) || active=""
-  if [[ -z "${active}" ]]; then
+  if ! active=$(_ci_active_workflows); then
+    _ci_note "The workflow list of ${ci_repo} could not be read"
+  elif [[ -z "${active}" ]]; then
     _ci_out "CI: no workflow triggered (no active workflow in ${ci_repo})"
     return 3
+  else
+    _ci_note "Active workflows: $(echo "${active}" | paste -sd ',' -)"
   fi
-  _ci_note "Active workflows: $(echo "${active}" | paste -sd ',' -)"
   _ci_out "CI: unverified -- ${what}"
   return 2
 }

@@ -849,3 +849,31 @@ _push_feature_head() {
   [ "${status}" -eq 0 ]
   grep -q -- "pr merge 42" "${GH_LOG}"
 }
+
+@test "--wait-checks does not use a timeout that is not GNU's (Windows timeout.exe)" {
+  install_mock_gh
+  printf '#!/usr/bin/env bash\necho "ERROR: Invalid syntax." >&2\nexit 1\n' >"${MOCK_BIN_DIR}/timeout"
+  chmod +x "${MOCK_BIN_DIR}/timeout"
+  export MOCK_GH_CHECKS_EXIT=8
+  run _run_merge_pr 42 --wait-checks
+  [ "${status}" -eq 0 ]
+  grep -q -- "pr merge 42" "${GH_LOG}"
+}
+
+@test "--wait-checks keeps the watch in the foreground in an interactive run" {
+  install_mock_gh
+  # A GNU-looking timeout that logs its arguments and runs the command with no limit.
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'if [[ "$1" == "--version" ]]; then echo "timeout (GNU coreutils) 9.0"; exit 0; fi' \
+    "echo \"\$*\" >>\"${MOCK_BIN_DIR}/timeout.log\"" \
+    'while [[ "$1" == --* ]]; do shift; done' \
+    'shift' \
+    'exec "$@"' >"${MOCK_BIN_DIR}/timeout"
+  chmod +x "${MOCK_BIN_DIR}/timeout"
+  export MOCK_GH_CHECKS_EXIT=8
+  run bash -c "cd '${TEST_REPO_DIR}' && printf 'y\ny\n' |
+    SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${TEST_REPO_DIR}' CGW_NON_INTERACTIVE=0 \
+      bash '${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh' 42 --wait-checks 2>&1"
+  [ "${status}" -eq 0 ]
+  grep -q -- "^--foreground .*gh pr checks 42" "${MOCK_BIN_DIR}/timeout.log"
+}
