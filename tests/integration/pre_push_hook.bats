@@ -385,6 +385,45 @@ CONF
   [[ "${output}" == *"autosquash commit"* ]]
 }
 
+# A remote with no guarded branch has no vetted baseline. The first push of a guarded branch
+# skips what the remote already has (old history under other refs), instead of scanning it all.
+_fresh_remote_with_old_fixup() {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/old main
+  echo "old" >"${TEST_REPO_DIR}/old.txt"
+  git -C "${TEST_REPO_DIR}" add old.txt
+  _bypass_commit "feat: add old.txt"
+  echo "more" >>"${TEST_REPO_DIR}/old.txt"
+  git -C "${TEST_REPO_DIR}" add old.txt
+  _bypass_commit "fixup! feat: add old.txt"
+  local fresh="${TEST_TMPDIR}/fresh.git"
+  git init --quiet --bare "${fresh}"
+  git -C "${TEST_REPO_DIR}" remote remove origin
+  git -C "${TEST_REPO_DIR}" remote add origin "${fresh}"
+}
+
+@test "pre-push skips an old fixup! the remote already has when it has no guarded branch" {
+  _fresh_remote_with_old_fixup
+  git -C "${TEST_REPO_DIR}" push --quiet --no-verify origin feat/old
+  # main is the guarded branch here (the fixture sets no source branch).
+  git -C "${TEST_REPO_DIR}" checkout --quiet -B main feat/old
+  echo "new" >"${TEST_REPO_DIR}/new.txt"
+  git -C "${TEST_REPO_DIR}" add new.txt
+  _bypass_commit "feat: add new.txt"
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -eq 0 ]
+}
+
+@test "pre-push checks the whole history on an empty remote and says how to publish it" {
+  _fresh_remote_with_old_fixup
+  git -C "${TEST_REPO_DIR}" checkout --quiet -B main feat/old
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+  [[ "${output}" == *"The remote has no branches yet"* ]]
+}
+
 # ── Older libraries than the hook (hooks are shared by all worktrees) ─────────
 
 @test "pre-push blocks when a library function it calls is missing" {

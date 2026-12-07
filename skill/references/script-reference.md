@@ -740,7 +740,7 @@ Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit
 | `--poll <s>` | Override `CGW_CI_POLL_INTERVAL` for this call |
 | `--non-interactive` | Accepted for uniformity; the script never prompts |
 
-Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)` (also at once, with no registration wait, when no active workflow runs on a push to the branch and the branch has no open PR); `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, only those workflows are judged and all must register). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
+Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)` (also at once, with no registration wait, when no active workflow runs on a push to the branch and the branch has no open PR); `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, all must register; `--branch` judges only these, `--pr` still judges every check on the PR). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
 
 **`md_toc.sh`** — Generate/insert a Markdown Table of Contents
 
@@ -815,7 +815,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` �
 | `CGW_CI_VERIFY=0` | Disable the post-push CI gate (`verify_ci.sh` exits `3`; default: `1`) |
 | `CGW_CI_TIMEOUT_SECONDS=<n>` | Max seconds `verify_ci.sh` waits for runs to finish (default: `900`; per-call `--timeout`) |
 | `CGW_CI_POLL_INTERVAL=<n>` | Seconds between `verify_ci.sh` refreshes while watching (default: `15`; per-call `--poll`) |
-| `CGW_CI_REQUIRED_WORKFLOWS=<names>` | Comma-separated workflow names `verify_ci.sh` judges; all must register (default: empty = every triggered workflow) |
+| `CGW_CI_REQUIRED_WORKFLOWS=<names>` | Comma-separated workflow names that must register; `--branch` judges only these, `--pr` still judges every check on the PR (default: empty = every triggered workflow) |
 | `CGW_CI_MAX_FIX_ROUNDS=<n>` | Agent-facing: fix → push → re-run attempts before the CI gate stops (default: `3`; not read by any script) |
 
 ### Advanced lint/format arguments
