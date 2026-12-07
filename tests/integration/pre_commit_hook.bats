@@ -183,3 +183,23 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${stderr}" != *"installed hook differs"* ]]
 }
+
+# ── Older libraries than the hook (hooks are shared by all worktrees) ─────────
+
+@test "pre-commit blocks when a library function it calls is missing" {
+  printf '\nunset -f cgw_filter_local_files\n' >>"${TEST_REPO_DIR}/scripts/git/_common.sh"
+  echo "feature" >"${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  run git -C "${TEST_REPO_DIR}" commit -m "feat: add feature.txt"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"does not match this hook: no cgw_filter_local_files"* ]]
+}
+
+@test "pre-commit lists every library function it calls in _NEEDS" {
+  local hook="${CGW_PROJECT_ROOT}/hooks/pre-commit" listed called
+  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${hook}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
+  called=$(sed '/^_NEEDS=(/,/)/d' "${hook}" | grep -v '^[[:space:]]*#' |
+    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u)
+  [ -n "${listed}" ]
+  [ "${listed}" == "${called}" ]
+}

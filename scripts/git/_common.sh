@@ -12,7 +12,8 @@
 # Available Functions:
 #   err()                   - Print error message to STDERR
 #   get_timestamp()         - Sets $timestamp variable (yyyyMMdd_HHmmss)
-#   init_logging()          - Sets $logfile, $reportfile; creates logs/ dir
+#   init_logging()          - Sets $logfile, $reportfile; creates the log dir (cgw_log_dir)
+#   cgw_is_log_path()       - 0 if a repo-relative path is CGW's own log output
 #   get_lint_exclusions()   - Sets RUFF_CHECK_EXCLUDE / RUFF_FORMAT_EXCLUDE from CGW config
 #   get_python_path()       - Sets PYTHON_BIN and PYTHON_EXT (cross-platform venv detection)
 #   log_message()           - Logs message to console and file
@@ -39,6 +40,7 @@
 #   cgw_pr_view()               - Echo one field of a PR via gh pr view --jq, CR-stripped [_lib_remote.sh]
 #   cgw_active_workflows()      - Echo the repo's active workflow names, one per line; non-zero = gh failed [_lib_remote.sh]
 #   cgw_workflow_may_run_on_pr() - 0 unless the workflow's YAML was read and has no pull_request trigger [_lib_remote.sh]
+#   cgw_workflow_may_run_on_push() - 0 unless the workflow's YAML was read and no push to the branch starts it [_lib_remote.sh]
 
 # Seam libraries sourced from this file (same directory): _lib_remote.sh, _lib_lock.sh, _lib_conflict.sh,
 # _lib_lint.sh.
@@ -88,12 +90,65 @@ get_timestamp() {
   timestamp=$(date +%Y%m%d_%H%M%S)
 }
 
+# cgw_log_dir
+#   Prints the folder init_logging writes to. Empty CGW_LOG_DIR: logs/ in the
+#   project root, as before the setting existed. Set: that folder. An absolute
+#   path (/x, C:/x, C:\x) is used as written; a relative one is taken from
+#   PROJECT_ROOT. A folder outside the project keeps each linked worktree free
+#   of a logs/ folder of its own. No output besides the path.
+#   A leading ~/ is expanded to $HOME (.cgw.conf values are read literally).
+#   Trailing slashes are dropped, but a root (/, C:/, C:\) is kept as it is.
+cgw_log_dir() {
+  local dir="${CGW_LOG_DIR:-}"
+  if [[ -z "${dir}" ]]; then
+    printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+    return 0
+  fi
+  [[ "${dir}" == "~" || "${dir}" == "~/"* ]] && dir="${HOME}${dir#\~}"
+  local root_re='^(/|[A-Za-z]:[/\\])$'
+  while [[ "${dir}" == */ && ! "${dir}" =~ ${root_re} ]]; do
+    dir="${dir%/}"
+  done
+  if [[ "${dir}" == /* || "${dir}" =~ ^[A-Za-z]:[/\\] ]]; then
+    printf '%s\n' "${dir}"
+  else
+    printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}${dir}"
+  fi
+}
+
+# cgw_is_log_path <repo-relative path>
+#   Returns 0 if <path> is CGW's own log output: anything under logs/, or a .log
+#   file under a CGW_LOG_DIR that is inside the project. Pure predicate, no output.
+cgw_is_log_path() {
+  local path="$1" dir
+  [[ "${path}" == logs/* ]] && return 0
+  [[ -n "${CGW_LOG_DIR:-}" && -n "${PROJECT_ROOT:-}" ]] || return 1
+  dir="$(cgw_log_dir)"
+  [[ "${dir}" == "${PROJECT_ROOT}/"* ]] || return 1
+  dir="${dir#"${PROJECT_ROOT}/"}"
+  [[ "${path}" == "${dir#./}/"*.log ]]
+}
+
 init_logging() {
   local script_name="$1"
   # Use PROJECT_ROOT for an absolute path so logs land in the right place
   # even when the script is invoked from a subdirectory. PROJECT_ROOT is set
   # by _config.sh before any script calls init_logging.
-  local log_dir="${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+  local log_dir
+  log_dir="$(cgw_log_dir)"
+
+  # A shared CGW_LOG_DIR serves several worktrees, so two runs can start in the
+  # same second: the PID keeps their file names apart. A folder that cannot be
+  # made falls back to logs/ in the project root, with a warning.
+  local suffix=""
+  if [[ -n "${CGW_LOG_DIR:-}" ]]; then
+    suffix="_$$"
+    if [[ ! -d "${log_dir}" ]] && ! mkdir -p "${log_dir}" 2>/dev/null; then
+      printf '[WARN] cannot create CGW_LOG_DIR %s; logging to logs/ in the project root\n' "${log_dir}" >&2
+      log_dir="${PROJECT_ROOT:+${PROJECT_ROOT}/}logs"
+      suffix=""
+    fi
+  fi
 
   if [[ ! -d "${log_dir}" ]]; then
     mkdir -p "${log_dir}"
@@ -102,9 +157,9 @@ init_logging() {
   get_timestamp
 
   # shellcheck disable=SC2034
-  logfile="${log_dir}/${script_name}_${timestamp}.log"
+  logfile="${log_dir}/${script_name}_${timestamp}${suffix}.log"
   # shellcheck disable=SC2034
-  reportfile="${log_dir}/${script_name}_analysis_${timestamp}.log"
+  reportfile="${log_dir}/${script_name}_analysis_${timestamp}${suffix}.log"
 }
 
 get_lint_exclusions() {
@@ -718,6 +773,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/_lib_lint.sh" || {
 #   Returns 0 if the first line of msg matches ^(<CGW_ALL_PREFIXES>): grammar,
 #   1 otherwise. Only the subject line counts: grep over the whole message
 #   accepted "Some subject\n\nfix: ..." because a body line had the prefix.
+#   Leading autosquash markers ("fixup! ", "squash! ", "amend! ") are removed
+#   first, so "fixup! fix: x" passes and "fixup! wip" does not.
 #   Pure predicate — no stdout/stderr output. Caller owns all user-facing
 #   messages and merge-commit skipping (parent-count check).
 
@@ -742,12 +799,47 @@ cgw_commit_subject() {
 cgw_validate_commit_message() {
   local subject
   subject="$(cgw_commit_subject "$1")"
+  # An autosquash subject ("fixup! <subject>", "squash! ...", "amend! ...",
+  # also nested as "fixup! fixup! ...") is what `git commit --fixup` writes
+  # and what `rebase_safe.sh --autosquash` folds away. The markers are
+  # removed, and the rest must still be a valid subject.
+  local marker_re='^(fixup|squash|amend)! (.*)$'
+  while [[ "${subject}" =~ ${marker_re} ]]; do
+    subject="${BASH_REMATCH[2]}"
+  done
   # Conventional-commits prefix with an optional scope and optional breaking-
   # change marker: "type:", "type(scope):", "type!:", "type(scope)!:". The
   # bare "type:"-only pattern rejected valid scoped prefixes (fix(pyccsl):)
   # with a generic warning, sending agents into the wrapper source to find
   # this regex and then stripping the scope to get through.
   printf '%s\n' "${subject}" | grep -qE "^(${CGW_ALL_PREFIXES})(\([A-Za-z0-9._/-]+\))?!?:"
+}
+
+# cgw_is_autosquash_subject <msg>
+#   Returns 0 if the subject line of <msg> starts with an autosquash marker
+#   ("fixup! ", "squash! " or "amend! "), 1 otherwise. Pure predicate, no
+#   output. hooks/pre-push uses it to keep such commits off a guarded branch:
+#   the grammar accepts them so that commit_enhanced.sh can make them, but
+#   they are meant to be squashed before they reach the source, target or a
+#   protected branch.
+cgw_is_autosquash_subject() {
+  local subject marker_re='^(fixup|squash|amend)! '
+  subject="$(cgw_commit_subject "$1")"
+  [[ "${subject}" =~ ${marker_re} ]]
+}
+
+# cgw_amend_message_ok <msg> <mode>
+#   --autosquash replaces the target's whole message with the text under the
+#   subject of an "amend! " commit, so with no text there the target is left with
+#   an empty message. Returns 1 for such a commit, or (mode "conventional") when
+#   that text does not start with a valid subject. 0 for every other message.
+#   Pure predicate, no output.
+cgw_amend_message_ok() {
+  [[ "$(cgw_commit_subject "$1")" == "amend! "* ]] || return 0
+  local replacement
+  replacement="$(printf '%s\n' "$1" | awk 'body { print; next } seen && NF { body = 1; print; next } NF { seen = 1 }')"
+  [[ -n "${replacement//[[:space:]]/}" ]] || return 1
+  [[ "$2" != "conventional" ]] || cgw_validate_commit_message "${replacement}"
 }
 
 # cgw_branch_matches_freeform_glob <branch>

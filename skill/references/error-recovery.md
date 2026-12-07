@@ -427,7 +427,7 @@ next commit or push in that worktree will fail the same way.
 
 ## Log Files
 
-All scripts write to `logs/` directory (excluded from commits):
+All scripts write to `logs/` directory (excluded from commits), or to `CGW_LOG_DIR` when it is set:
 
 | Script | Log Pattern |
 |--------|-------------|

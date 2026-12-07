@@ -516,7 +516,8 @@ them out into new worktrees. `link` writes a **real** `scripts/git/` directory o
 resolved at run time; the libraries (`_common.sh`, `_config.sh`, `_lib_*.sh`) and `.githooks` are not copied
 because hooks and `install_hooks.sh` already fall back to the main worktree. Because nothing
 links back into the main checkout, deleting the worktree any way at all cannot touch the main
-tooling. Idempotent (re-running refreshes the shims), refuses to overwrite a real directory
+tooling. Idempotent (re-running refreshes the shims), skips a `scripts/git` whose `_common.sh` the repo tracks
+(the worktree has its own copy), refuses to overwrite any other real directory
 lacking the marker, and replaces a legacy symlink/junction left by older CGW versions. `add` runs
 it automatically. Always remove worktrees with `remove`, never raw `git worktree remove` (the
 guardrail blocks it). If main's `scripts/git` was ever emptied, re-run `install.cmd` /
@@ -714,7 +715,7 @@ Wraps `git switch`. Uncommitted tracked changes are listed and carried over; the
 | `--retarget-all` | Retarget every open PR whose base is this PR's head (`gh pr list --base <head>`); combines with `--retarget` without duplicates |
 | `--delete-branch` | Delete the head branch after merge and retarget (never by default). Refused before merging while an open PR based on the head is not covered by `--retarget`/`--retarget-all`, or when that list can't be read: GitHub closes PRs whose base branch is deleted. Also deletes the local branch of that name when its tip is part of the merge commit (`git branch -d` refuses it while the local base branch is behind); kept with a `[WARN]` (exit status unchanged) when the branch is protected, the PR comes from a fork, it has commits the merge lacks, or a worktree has it checked out |
 | `--allow-local-changes` | Merge although the local head/base checkout has uncommitted changes or the local head branch has unpushed commits (refused by default: the remote merge would leave them out) |
-| `--wait-checks` | PR checks are required to be green (`gh pr checks`). Waits for the PR head to match the pushed branch (`CGW_PR_HEAD_SYNC_SECONDS`), for checks to appear on it (`CGW_PR_CHECKS_APPEAR_SECONDS`), and for pending ones (`--watch --fail-fast`) instead of refusing |
+| `--wait-checks` | PR checks are required to be green (`gh pr checks`). Waits for the PR head to match the pushed branch (`CGW_PR_HEAD_SYNC_SECONDS`), for checks to appear on it (`CGW_PR_CHECKS_APPEAR_SECONDS`), and for pending ones (`--watch --fail-fast`, for up to `CGW_PR_CHECKS_WATCH_SECONDS`, default `1800`) instead of refusing. At that limit the merge is refused and the pending checks are named |
 | `--skip-checks` | Merge without the green-checks gate (logged as a warning; not recommended) |
 | `--dry-run` | Validate and print the `gh` commands without merging |
 | `--non-interactive` | Accept all defaults, no prompts |
@@ -739,7 +740,7 @@ Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit
 | `--poll <s>` | Override `CGW_CI_POLL_INTERVAL` for this call |
 | `--non-interactive` | Accepted for uniformity; the script never prompts |
 
-Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)`; `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, only those workflows are judged and all must register). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
+Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)` (also at once, with no registration wait, when no active workflow runs on a push to the branch and the branch has no open PR); `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, only those workflows are judged and all must register). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
 
 **`md_toc.sh`** â€” Generate/insert a Markdown Table of Contents
 
@@ -790,6 +791,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` â€
 | `CGW_PR_CHECKS_POLL_SECONDS=<seconds>` | `merge_pr.sh --wait-checks`: seconds between polls while waiting for the PR head or its checks (default: `5`) |
 | `CGW_ICASE_PATHSPECS=0` | Disable the automatic case-insensitive pathspecs on Windows (default: `1`) |
 | `CGW_REFLOG_PREFIX=<text>` | Prefix for `GIT_REFLOG_ACTION`, so CGW operations are identifiable in `recover.sh reflog` (default: `cgw`) |
+| `CGW_LOG_DIR=<path>` | Folder for the log files, created if missing (default: empty = `logs/` in the project root). A relative path is taken from the project root. An absolute path in the main worktree's `.cgw.conf` keeps `logs/` out of every linked worktree |
 | `CGW_UV_SYNC_ARGS=<args>` | uv projects: `check_lint.sh` runs `uv sync --check <args>` when a typechecker and `uv.lock` exist, and fails (exit `2`) with the `uv sync <args>` remedy if `.venv` drifted (default: `--group dev`); `--skip-typecheck` skips it |
 | `CGW_LOCAL_FILES=<paths>` | Space-separated files never committed (default: `CLAUDE.md MEMORY.md .claude/ logs/`) |
 | `CGW_LOCAL_FILES_EXEMPT=<paths>` | Space-separated paths exempt from the block (e.g. `.claude/settings.json` inside the blocked `.claude/`) |

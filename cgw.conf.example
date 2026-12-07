@@ -556,6 +556,11 @@ CGW_CI_REQUIRED_WORKFLOWS=""
 # refused. Afterwards a head with no checks is treated as a repo without CI.
 # CGW_PR_CHECKS_APPEAR_SECONDS=90
 #
+# Max seconds that --wait-checks watches pending checks. At the limit the merge is
+# refused and the pending checks are named (a job that stays "pending" at GitHub
+# otherwise makes the watch wait with no end). 0 = no limit.
+# CGW_PR_CHECKS_WATCH_SECONDS=1800
+#
 # ── Windows pathspec case sensitivity & reflog provenance ────────────────────
 # Case-insensitive pathspecs on Windows (aligns Git with NTFS semantics).
 # Set to 0 to preserve strict case sensitivity on Windows.
@@ -563,3 +568,15 @@ CGW_CI_REQUIRED_WORKFLOWS=""
 #
 # Prefix prepended to GIT_REFLOG_ACTION for reflog auditability and disaster recovery.
 # CGW_REFLOG_PREFIX="cgw"
+#
+# ── Log folder ───────────────────────────────────────────────────────────────
+# Folder for the scripts' log files. Empty (default) = logs/ in the project
+# root. Set it to keep logs out of the project, so a linked worktree does not
+# get a logs/ folder of its own: a linked worktree reads the main worktree's
+# .cgw.conf, so one absolute path here serves every worktree. A relative path
+# is taken from the project root of each worktree. The folder is created if
+# it is missing; if it cannot be made, the logs go to logs/ with a warning.
+# A leading ~/ means $HOME. The file names get the PID added
+# (<script>_<timestamp>_<pid>.log), so two worktrees that share the folder do
+# not write the same file. The local-only entry logs/ in CGW_LOCAL_FILES is unchanged.
+# CGW_LOG_DIR=""

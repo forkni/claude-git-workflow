@@ -448,7 +448,8 @@ public script. Each shim finds the main worktree at run time and execs its copy,
 worktrees share one set of tooling while the current directory (and so the project root, config
 and logs) stays the worktree's. The libraries and `.githooks` are not copied — hooks and
 `install_hooks.sh` fall back to the main worktree. It's idempotent (re-running refreshes the
-shims) and refuses to overwrite a real directory that isn't its own shim directory.
+shims) and refuses to overwrite a real directory that isn't its own shim directory. In a repo
+that tracks `scripts/git`, the worktree has its own copy, so `link` skips it without an error.
 `worktree_manage.sh add` runs `link` automatically for newly created worktrees.
 
 Earlier CGW versions linked `scripts/git` and `.githooks` with a symlink / NTFS junction instead.

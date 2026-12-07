@@ -256,9 +256,9 @@ _untracked_notice() {
   local -a left_out=()
   while IFS= read -r -d '' f; do
     cgw_is_local_file "${f}" && continue
-    # logs/ is where init_logging writes this very run's log: CGW's own output
-    # is never "a file you forgot", even if CGW_LOCAL_FILES was overridden.
-    [[ "${f}" == logs/* ]] && continue
+    # The log folder (logs/ or CGW_LOG_DIR) holds this very run's log: CGW's own
+    # output is never "a file you forgot", even if CGW_LOCAL_FILES was overridden.
+    cgw_is_log_path "${f}" && continue
     left_out+=("${f}")
   done < <(git ls-files -z --others --exclude-standard 2>/dev/null)
 
@@ -737,6 +737,12 @@ _step_validate_message() {
         fi
         ;;
     esac
+    if ! cgw_amend_message_ok "${commit_msg}" "${CGW_MSG_MODE}"; then
+      err_tee "[ERROR] No commit made: an amend! commit needs its target's new message as the body"
+      err_tee "  --autosquash replaces the target's whole message with the body. Pass --body \"<type>: <subject>\","
+      err_tee "  or use fixup! to keep the target's message."
+      return 1
+    fi
   fi
 
   # Commit subject length (Pro Git §"Commit Guidelines" recommends ~50 chars

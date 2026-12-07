@@ -323,3 +323,85 @@ CONF
   [[ "${output}" == *"ignored"* ]]
   [[ "${output}" == *"non-conventional"* ]] || [[ "${output}" == *"format"* ]]
 }
+
+# ── Autosquash subjects ───────────────────────────────────────────────────────
+# The grammar accepts "fixup! <valid subject>" so that commit_enhanced.sh can
+# make the commit. A fixup is fine on a feature branch, but it must be squashed
+# before it reaches a guarded (source, target or protected) branch.
+
+@test "pre-push allows a fixup! commit with a valid subject on a feature branch" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/x
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  echo "more" >> "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "fixup! feat: add feature.txt"
+
+  run git -C "${TEST_REPO_DIR}" push origin feat/x
+  [ "${status}" -eq 0 ]
+}
+
+@test "pre-push blocks a fixup! commit on a feature branch when the rest is not conventional" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/x
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "fixup! wip: feature"
+
+  run git -C "${TEST_REPO_DIR}" push origin feat/x
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"non-conventional"* ]]
+}
+
+@test "pre-push blocks a fixup! commit pushed to main (a guarded branch)" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  echo "more" >> "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "squash! feat: add feature.txt"
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+  [[ "${output}" == *"--autosquash"* ]]
+}
+
+@test "pre-push blocks a fixup! commit that reaches main after a push to a feature branch" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/x main
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  echo "more" >> "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "fixup! feat: add feature.txt"
+  git -C "${TEST_REPO_DIR}" push --quiet origin feat/x
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  git -C "${TEST_REPO_DIR}" merge --quiet --ff-only feat/x
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+}
+
+# ── Older libraries than the hook (hooks are shared by all worktrees) ─────────
+
+@test "pre-push blocks when a library function it calls is missing" {
+  printf '\nunset -f cgw_filter_local_files\n' >>"${TEST_REPO_DIR}/scripts/git/_common.sh"
+  echo "feature" >"${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  run git -C "${TEST_REPO_DIR}" push origin development
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"does not match this hook: no cgw_filter_local_files"* ]]
+}
+
+@test "pre-push lists every library function it calls in _NEEDS" {
+  local hook="${CGW_PROJECT_ROOT}/hooks/pre-push" listed called
+  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${hook}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
+  called=$(sed '/^_NEEDS=(/,/)/d' "${hook}" | grep -v '^[[:space:]]*#' |
+    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u)
+  [ -n "${listed}" ]
+  [ "${listed}" == "${called}" ]
+}

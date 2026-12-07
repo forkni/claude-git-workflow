@@ -279,3 +279,88 @@ cgw_workflow_may_run_on_pr() {
   [[ -n "${yaml}" ]] || return 0
   grep -v '^[[:space:]]*#' <<<"${yaml}" | grep -q 'pull_request'
 }
+
+# cgw_workflow_may_run_on_push <owner/repo> <workflow> <branch> [logfile]
+# <workflow> is a name or a file name (`ci.yml`). Returns 0 when a push to the branch <branch>
+# can start the workflow. Returns 1 only when the YAML (as it is on <branch>) was read, its
+# triggers are a block under a top-level `on:` key, and that block shows that it cannot:
+#   - neither `push` nor `create` is a word in the block, or
+#   - the `push:` key has a `branches:` list and no pattern matches <branch>, or
+#   - the `push:` key has a tag filter and no branch filter (GitHub then ignores branch pushes).
+# Any other form returns 0: an unreadable YAML, `on: push`, `on: [push, ...]`, `push: {...}`,
+# a `create` trigger, a `branches-ignore:` filter, a quoted or merged (`<<`) filter key, a filter key with a space before its colon, a tab,
+# a pattern with a character other than letters, digits, `.`, `_`, `/`, `-` and `*` (GitHub
+# reads `?`, `+`, `[` and `!` in its own way), an unquoted leading `*` (a YAML alias), a list
+# form the reader does not know. Unknown counts as "may run", so a caller that skips a wait on
+# the answer 1 fails toward waiting. A `*` is matched as bash does (it also matches `/`), and
+# `**/` is read as `*` (GitHub lets it match no folder), which can only add matches. Do not
+# call it for a tag.
+cgw_workflow_may_run_on_push() {
+  local yaml on_block block branch="${3}" pattern patterns star='*'
+  yaml=$(gh workflow view --repo "${1}" --yaml --ref "${branch}" -- "${2}" 2>>"${4:-/dev/null}" | tr -d '\r') || return 0
+  [[ -n "${yaml}" ]] || return 0
+  yaml=$(grep -v '^[[:space:]]*#' <<<"${yaml}")
+  [[ "${yaml}" != *$'\t'* ]] || return 0
+  # The lines under the top-level block-form `on:` key (also written "on": or 'on':).
+  on_block=$(awk '
+    found && /^[[:space:]]*$/ { next }
+    found && /^[^ ]/ { exit }
+    found { print; next }
+    /^(on|"on"|\047on\047):[[:space:]]*$/ { found = 1 }
+  ' <<<"${yaml}")
+  [[ -n "${on_block}" ]] || return 0
+  grep -Eqw 'push|create' <<<"${on_block}" || return 1
+  grep -qw 'create' <<<"${on_block}" && return 0
+  # The lines under the `push:` key that is a direct child of `on:`.
+  block=$(awk '
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    NR == 1 { child = indent($0) }
+    found && indent($0) <= child { exit }
+    found { print; next }
+    indent($0) == child && /^ *push:[[:space:]]*$/ { found = 1 }
+  ' <<<"${on_block}")
+  [[ -n "${block}" ]] || return 0
+  # A quoted key (grep has no `\047`: the `'` is literal), or a key with a space before its colon.
+  grep -Eq "<<|^ *[\"']|branches-ignore|^ *[A-Za-z_-]+[[:space:]]+:" <<<"${block}" && return 0
+  if ! grep -q '^ *branches:' <<<"${block}"; then
+    grep -Eq '^ *tags(-ignore)?:' <<<"${block}" && return 1
+    return 0
+  fi
+  # Patterns of `branches:`, one per line: the inline list `[a, b]` or the `- a` items below
+  # it. A form the reader does not know gives `?`.
+  patterns=$(awk '
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    function clean(s) {
+      sub(/[[:space:]]+#.*$/, "", s)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+      if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2)
+      else if (s ~ /^\*/) s = "?" # an unquoted leading * is a YAML alias, not a pattern
+      return s
+    }
+    inlist && indent($0) <= depth && $0 !~ /^ *- / { exit }
+    inlist && /^ *- / { sub(/^ *- /, ""); print clean($0); next }
+    inlist { print "?"; exit }
+    /^ *branches:/ {
+      depth = indent($0)
+      rest = $0
+      sub(/^ *branches:[[:space:]]*/, "", rest)
+      if (rest ~ /^\[.*\]$/) {
+        gsub(/^\[|\]$/, "", rest)
+        n = split(rest, items, ",")
+        for (i = 1; i <= n; i++) print clean(items[i])
+        exit
+      }
+      if (rest != "") { print "?"; exit }
+      inlist = 1
+    }
+  ' <<<"${block}")
+  [[ -n "${patterns}" ]] || return 0
+  while IFS= read -r pattern; do
+    [[ "${pattern}" =~ ^[A-Za-z0-9._/*-]+$ ]] || return 0
+    # GitHub lets `**/` match no folder at all; `*` in its place only adds matches.
+    pattern="${pattern//\*\*\//${star}}"
+    # shellcheck disable=SC2053  # the right side is a glob pattern on purpose
+    [[ "${branch}" == ${pattern} ]] && return 0
+  done <<<"${patterns}"
+  return 1
+}

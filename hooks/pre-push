@@ -50,6 +50,19 @@ fi
 # A missing _lib_*.sh makes _common.sh return 1: block rather than run with half the functions.
 source "${CGW_HOME}/scripts/git/_common.sh" || exit 1
 
+# Fail CLOSED on libraries older than this hook (all worktrees share the hook, each can
+# load its own libraries). A missing function exits 127, which the checks below read as
+# "no", so they would pass what they must block.
+_NEEDS=(cgw_branch_is_freeform cgw_branch_is_guarded cgw_branch_matches_freeform_glob
+  cgw_check_commit_message cgw_commit_message_mode cgw_commit_subject_length
+  cgw_filter_local_files cgw_is_autosquash_subject cgw_run_local_hook)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "ERROR [pre-push]: ${CGW_HOME}/scripts/git does not match this hook: no ${_fn}." >&2
+  echo "  Update scripts/git there, or bypass once with --no-verify." >&2
+  exit 1
+done
+
 # CGW_ALL_PREFIXES is computed by _config.sh (sourced via _common.sh above)
 # and includes CGW_EXTRA_PREFIXES from .cgw.conf automatically.
 
@@ -138,6 +151,33 @@ if [[ -n "${PUSH_INPUT}" ]]; then
       ((${#_EXCLUDE[@]} > 0)) && _EXCLUDE=(--not "${_EXCLUDE[@]}")
     fi
     COMMITS=$(git rev-list "${RANGE}" "${_EXCLUDE[@]+"${_EXCLUDE[@]}"}" 2>/dev/null || true)
+
+    # An autosquash commit ("fixup! fix: x") passes the grammar so that
+    # commit_enhanced.sh can make it, but it must be squashed before it reaches
+    # the source, target or a protected branch. A feature branch may hold one, so
+    # "already on a remote" does not clear it: skip only what a guarded remote
+    # branch already has.
+    if [[ -n "${_BRANCH}" ]] && cgw_branch_is_guarded "${_BRANCH}"; then
+      _GUARDED_REFS=()
+      while IFS= read -r _rref; do
+        _rbranch="${_rref#refs/remotes/}"
+        _rbranch="${_rbranch#*/}"
+        cgw_branch_is_guarded "${_rbranch}" && _GUARDED_REFS+=("${_rref}")
+      done < <(git for-each-ref --format='%(refname)' refs/remotes 2>/dev/null)
+      while read -r COMMIT MSG; do
+        cgw_is_autosquash_subject "${MSG}" || continue
+        {
+          echo ""
+          echo "ERROR [pre-push]: Commit ${COMMIT} is an autosquash commit, and ${_BRANCH} is a protected/source/target branch:"
+          echo "  ${MSG}"
+          echo ""
+          echo "Squash it first: ./scripts/git/rebase_safe.sh --squash-last <N> --autosquash --non-interactive"
+          echo "Or push it to a feature branch and squash it there before the merge."
+          echo ""
+        } >&2
+        exit 1
+      done < <(git log --no-merges --format='%H %s' "${RANGE}" --not "${_GUARDED_REFS[@]+"${_GUARDED_REFS[@]}"}" 2>/dev/null)
+    fi
 
     [[ -z "${COMMITS}" ]] && continue
 

@@ -105,6 +105,100 @@ setup() {
   [[ "${logfile}" =~ myscript_[0-9]{8}_[0-9]{6}\.log$ ]]
 }
 
+# CGW_LOG_DIR moves the logs out of the project, so a linked worktree does not
+# get a logs/ folder of its own.
+@test "init_logging() with an absolute CGW_LOG_DIR creates it and writes nothing to logs/" {
+  local root="${BATS_TEST_TMPDIR}/proj" dir="${BATS_TEST_TMPDIR}/shared/cgw logs"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="${dir}/" init_logging "test_script"
+  [ -d "${dir}" ]
+  [ ! -e "${root}/logs" ]
+  [[ "${logfile}" == "${dir}/test_script_"*.log ]]
+  [[ "${reportfile}" == "${dir}/test_script_analysis_"*.log ]]
+}
+
+@test "init_logging() takes a relative CGW_LOG_DIR from PROJECT_ROOT" {
+  local root="${BATS_TEST_TMPDIR}/proj"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="../wt-logs" init_logging "test_script"
+  [ -d "${BATS_TEST_TMPDIR}/wt-logs" ]
+  [ ! -e "${root}/logs" ]
+  [[ "${logfile}" == "${root}/../wt-logs/test_script_"*.log ]]
+}
+
+@test "cgw_log_dir: empty CGW_LOG_DIR keeps logs/ in the project root" {
+  PROJECT_ROOT="/p" CGW_LOG_DIR="" run cgw_log_dir
+  [ "${output}" = "/p/logs" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="C:/shared/logs" run cgw_log_dir
+  [ "${output}" = "C:/shared/logs" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR='D:\shared\logs' run cgw_log_dir
+  [ "${output}" = 'D:\shared\logs' ]
+}
+
+@test "CGW_LOG_DIR in .cgw.conf reaches init_logging; the environment wins" {
+  local root="${BATS_TEST_TMPDIR}/confproj"
+  mkdir -p "${root}"
+  git -C "${root}" init --quiet
+  echo "CGW_LOG_DIR=\"${BATS_TEST_TMPDIR}/from-conf\"" >"${root}/.cgw.conf"
+  run bash -c "
+    cd '${root}'
+    unset CGW_LOG_DIR PROJECT_ROOT
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging t && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"${BATS_TEST_TMPDIR}/from-conf/t_"*.log ]]
+  [ ! -e "${root}/logs" ]
+  run bash -c "
+    cd '${root}'
+    unset PROJECT_ROOT
+    export CGW_LOG_DIR='${BATS_TEST_TMPDIR}/from-env'
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging t && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"${BATS_TEST_TMPDIR}/from-env/t_"*.log ]]
+}
+
+@test "cgw_log_dir keeps a root folder and expands a leading ~/" {
+  PROJECT_ROOT="/p" CGW_LOG_DIR="C:/" run cgw_log_dir
+  [ "${output}" = "C:/" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="/" run cgw_log_dir
+  [ "${output}" = "/" ]
+  PROJECT_ROOT="/p" CGW_LOG_DIR="/x//" run cgw_log_dir
+  [ "${output}" = "/x" ]
+  HOME="/home/u" PROJECT_ROOT="/p" CGW_LOG_DIR="~/cgw-logs" run cgw_log_dir
+  [ "${output}" = "/home/u/cgw-logs" ]
+}
+
+# A shared CGW_LOG_DIR serves several worktrees: two runs in the same second
+# must not write the same file.
+@test "init_logging() with CGW_LOG_DIR adds the PID to the file names" {
+  local root="${BATS_TEST_TMPDIR}/proj" dir="${BATS_TEST_TMPDIR}/pid-logs"
+  mkdir -p "${root}"
+  PROJECT_ROOT="${root}" CGW_LOG_DIR="${dir}" init_logging "s"
+  [[ "${logfile}" == "${dir}/s_"*"_$$.log" ]]
+  [[ "${reportfile}" == "${dir}/s_analysis_"*"_$$.log" ]]
+}
+
+@test "init_logging() falls back to logs/ with a warning when CGW_LOG_DIR cannot be made" {
+  local root="${BATS_TEST_TMPDIR}/proj"
+  mkdir -p "${root}"
+  : >"${BATS_TEST_TMPDIR}/a-file"
+  run bash -c "
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${root}'
+    export CGW_LOG_DIR='${BATS_TEST_TMPDIR}/a-file/sub'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    init_logging s && printf '%s\n' \"\${logfile}\"
+  "
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"[WARN] cannot create CGW_LOG_DIR"* ]]
+  [[ "${output}" == *"${root}/logs/s_"*.log ]]
+  [ -d "${root}/logs" ]
+}
+
 # ── get_lint_exclusions() ─────────────────────────────────────────────────────
 
 @test "get_lint_exclusions() copies CGW_LINT_EXCLUDES to RUFF_CHECK_EXCLUDE" {
@@ -865,6 +959,53 @@ UU b.py
 @test "cgw_validate_commit_message keeps leading spaces on the subject line" {
   run cgw_validate_commit_message $'\n  fix: a'
   [ "${status}" -eq 1 ]
+}
+
+# The subjects `git commit --fixup` / `--squash` / `--fixup=amend:` write, which
+# rebase_safe.sh --autosquash needs. They were rejected as non-conventional.
+@test "cgw_validate_commit_message accepts fixup!, squash! and amend! before a valid subject" {
+  local msg
+  for msg in "fixup! fix: a" "squash! feat(api): b" "amend! docs!: c" \
+    "fixup! fixup! fix: a" "squash! fixup! amend! chore: d" $'fixup! fix: a\n\nbody'; do
+    run cgw_validate_commit_message "${msg}"
+    [ "${status}" -eq 0 ] || { echo "rejected: ${msg}"; false; }
+  done
+}
+
+@test "cgw_validate_commit_message rejects an autosquash marker before an invalid subject" {
+  local msg
+  for msg in "fixup! wip: a" "fixup! add a thing" "fixup! " "fixup!" "fixup!fix: a" \
+    "Fixup! fix: a" "fixup!  fix: a" "drop! fix: a" " fixup! fix: a"; do
+    run cgw_validate_commit_message "${msg}"
+    [ "${status}" -eq 1 ] || { echo "accepted: ${msg}"; false; }
+  done
+}
+
+@test "cgw_validate_commit_message: a fixup! subject keeps the CGW_EXTRA_PREFIXES types" {
+  run bash -c "
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git'
+    export CGW_EXTRA_PREFIXES='cuda'
+    source '${CGW_PROJECT_ROOT}/scripts/git/_common.sh'
+    cgw_validate_commit_message 'fixup! cuda: add kernel'
+  "
+  [ "${status}" -eq 0 ]
+}
+
+@test "cgw_is_autosquash_subject matches only a leading marker on the subject line" {
+  local msg
+  for msg in "fixup! fix: a" "squash! x" "amend! fix: a" $'\nfixup! fix: a'; do
+    run cgw_is_autosquash_subject "${msg}"
+    [ "${status}" -eq 0 ] || { echo "not matched: ${msg}"; false; }
+  done
+  for msg in "fix: a" "fix: fixup! a" $'fix: a\n\nfixup! b' "fixup!fix: a"; do
+    run cgw_is_autosquash_subject "${msg}"
+    [ "${status}" -eq 1 ] || { echo "matched: ${msg}"; false; }
+  done
+}
+
+@test "cgw_commit_subject_length measures a fixup! subject without the markers" {
+  run cgw_commit_subject_length "fixup! fixup! fix: abcde" prefixed
+  [ "${output}" = "5" ]
 }
 
 # Regression: the bare "type:" pattern rejected valid conventional-commits

@@ -43,7 +43,7 @@ run set to register and settle, watches to a terminal state, and prints exactly 
 | `0` | `CI: green <sha>` | Every judged run concluded `success`/`skipped`/`neutral` |
 | `1` | `CI: red <workflow> <url>` (one per red run) | A run concluded `failure`, `cancelled`, `timed_out`, `startup_failure` or `action_required` → *Fix Loop* |
 | `2` | `CI: unverified -- <reason>` | No verdict: runs never registered while workflows are active, `CGW_CI_TIMEOUT_SECONDS` elapsed, a required workflow is missing, the PR head lags or moved, or `gh` failed mid-watch. Report it as unverified, never as green |
-| `3` | `CI: not applicable (<why>)` / `CI: no workflow triggered (...)` | `CGW_CI_VERIFY=0`, no `gh`, no auth, a non-GitHub remote, or the repo has no active workflow |
+| `3` | `CI: not applicable (<why>)` / `CI: no workflow triggered (...)` | `CGW_CI_VERIFY=0`, no `gh`, no auth, a non-GitHub remote, the repo has no active workflow, or no active workflow runs on a push to the branch (see *No workflow runs on the branch*) |
 | `4` | `CI: usage error -- <reason>` | A bad or missing flag, or a `--sha` that does not resolve to a local commit. `gh` is not called. Fix the command and run it again. This is not a CI result |
 
 `--sha` takes a full 40-hex SHA as-is (it can name a commit that is only on the remote or a
@@ -211,6 +211,8 @@ gh workflow list --json name,state --jq '.[] | select(.state=="active") | .name'
 ```
 
 - **No active workflows** → report `CI: no workflow triggered` (not a failure).
+- **No active workflow runs on a push to the branch, and the branch has no open PR** → the
+  same report (see *No workflow runs on the branch*).
 - **Active workflows exist, or `CGW_CI_REQUIRED_WORKFLOWS` names one that never appeared** →
   report `CI: unverified — no runs registered for <sha>` and do **not** call the push complete.
   Retry once after `CGW_CI_POLL_INTERVAL`; a `paths:` filter that legitimately didn't match is
@@ -301,3 +303,30 @@ Red — any run concludes `failure`, `cancelled`, `timed_out`, `startup_failure`
 `success` — this is by design, not a gap to work around. `branch-protection.yml`'s `shfmt`
 step is likewise advisory. Judging on `conclusion` inherits that intent automatically; no
 special-casing needed.)
+
+## No workflow runs on the branch
+
+A push to a feature branch often starts no run: the workflows run on a pull request and on a
+push to the main branches only. `verify_ci.sh --branch <name>` then prints
+`CI: no workflow triggered (no active workflow runs on a push to <name>)` and exits `3` at once,
+without the 30-second wait for a run to register. All of these must hold:
+
+- `<name>` is a branch on the remote, it is not the default branch, and `--sha` was not given.
+- `CGW_CI_REQUIRED_WORKFLOWS` is empty.
+- The first `gh run list` for the commit is empty.
+- `.github/workflows` on `<name>` has workflow files, and the YAML of each one shows that the
+  push starts no run: its `on:` block has no `push` and no `create` trigger, or its `push:` key
+  has a `branches:` list with no match for `<name>`, or its `push:` key has only a tag filter.
+  The files of the branch are read, so a workflow that the branch adds is seen.
+- The only workflows that GitHub runs itself (path `dynamic/...`, no YAML) are Dependabot
+  updates and the Copilot reviewer. Any other one (CodeQL default setup, Pages) keeps the wait.
+- `<name>` is the head of no open PR. A `pull_request` workflow reports on that head, so the
+  wait stays.
+- The repo is not a fork. A PR from a fork lives in the upstream repo, which this check does
+  not read.
+
+Any doubt keeps the wait and the old verdict (`CI: unverified` after 30 seconds): a YAML that
+`gh` cannot read (a workflow file that never ran is one), `on: push`, `on: [push, ...]`,
+`push: {...}`, a `branches-ignore:` filter, a pattern with a character other than letters,
+digits, `.`, `_`, `/`, `-` and `*`, a YAML alias as a pattern, or a failed `gh` call. After `create_pr.sh`, use
+`--pr <N> --sha <sha>`: that mode reads the checks of the PR.

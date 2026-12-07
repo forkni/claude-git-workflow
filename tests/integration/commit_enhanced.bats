@@ -53,6 +53,91 @@ load '_commit_common'
   [ "${last_msg}" = "feat: add another file" ]
 }
 
+# ── Autosquash subjects ───────────────────────────────────────────────────────
+# The fixup! commit had to bypass the wrapper with raw `git commit --fixup`,
+# because the format check refused it (non-interactive: abort).
+
+@test "a fixup! commit passes the format check and rebase_safe.sh --autosquash folds it" {
+  echo "one" >"${TEST_REPO_DIR}/a.txt"
+  git -C "${TEST_REPO_DIR}" add a.txt
+  _run_commit "--skip-lint \"feat: add a\""
+  echo "two" >>"${TEST_REPO_DIR}/a.txt"
+  git -C "${TEST_REPO_DIR}" add a.txt
+  run _run_commit "--skip-lint \"fixup! feat: add a\""
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"conventional format"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "fixup! feat: add a" ]
+
+  run bash -c "
+    cd '${TEST_REPO_DIR}'
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${TEST_REPO_DIR}' CGW_NON_INTERACTIVE=1
+    bash '${CGW_PROJECT_ROOT}/scripts/git/rebase_safe.sh' --squash-last 2 --autosquash --non-interactive
+  "
+  [ "${status}" -eq 0 ]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: add a" ]
+  [ "$(git -C "${TEST_REPO_DIR}" show HEAD:a.txt)" = $'one\ntwo' ]
+}
+
+@test "a fixup! commit before an invalid subject is still refused" {
+  echo "x" >"${TEST_REPO_DIR}/b.txt"
+  git -C "${TEST_REPO_DIR}" add b.txt
+  run _run_commit "--skip-lint \"fixup! wip: b\""
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"conventional format"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: dev commit" ]
+}
+
+@test "an amend! commit needs a body that starts with a valid subject" {
+  echo "x" >"${TEST_REPO_DIR}/b.txt"
+  git -C "${TEST_REPO_DIR}" add b.txt
+  run _run_commit "--skip-lint \"amend! feat: dev commit\""
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"amend! commit needs"* ]]
+  run _run_commit "--skip-lint \"amend! feat: dev commit\" --body \"Detail only.\""
+  [ "${status}" -eq 1 ]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: dev commit" ]
+  run _run_commit "--skip-lint \"amend! feat: dev commit\" --body \"feat: better subject\""
+  [ "${status}" -eq 0 ]
+}
+
+# ── CGW_LOG_DIR ───────────────────────────────────────────────────────────────
+# Each linked worktree got a logs/ folder from the wrappers. CGW_LOG_DIR in the
+# main worktree's .cgw.conf (which a linked worktree falls back to) moves them.
+
+@test "CGW_LOG_DIR from .cgw.conf keeps a linked worktree free of logs/" {
+  local wt="${TEST_TMPDIR}/wt" shared="${TEST_TMPDIR}/shared-logs"
+  echo "CGW_LOG_DIR=\"${shared}\"" >"${TEST_REPO_DIR}/.cgw.conf"
+  git -C "${TEST_REPO_DIR}" worktree add --quiet -b feature/wt "${wt}"
+  echo "wt" >"${wt}/wt.txt"
+  git -C "${wt}" add wt.txt
+  run bash -c "
+    cd '${wt}'
+    unset PROJECT_ROOT CGW_LOG_DIR
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' CGW_LINT_CMD=ruff CGW_FORMAT_CMD='' CGW_NON_INTERACTIVE=1
+    bash '${CGW_PROJECT_ROOT}/scripts/git/commit_enhanced.sh' --skip-lint 'feat: add wt'
+  "
+  [ "${status}" -eq 0 ]
+  [ ! -e "${wt}/logs" ]
+  compgen -G "${shared}/commit_enhanced_*.log" >/dev/null
+  [ -z "$(git -C "${wt}" status --porcelain)" ]
+}
+
+@test "a CGW_LOG_DIR inside the project does not trip --strict-untracked" {
+  echo "d" >"${TEST_REPO_DIR}/d.txt"
+  git -C "${TEST_REPO_DIR}" add d.txt
+  CGW_LOG_DIR="build-logs" run _run_commit "--skip-lint --strict-untracked \"feat: add d\""
+  [ "${status}" -eq 0 ]
+  compgen -G "${TEST_REPO_DIR}/build-logs/commit_enhanced_*.log" >/dev/null
+}
+
+@test "without CGW_LOG_DIR the logs still go to logs/ in the project" {
+  echo "c" >"${TEST_REPO_DIR}/c.txt"
+  git -C "${TEST_REPO_DIR}" add c.txt
+  run _run_commit "--skip-lint \"feat: add c\""
+  [ "${status}" -eq 0 ]
+  compgen -G "${TEST_REPO_DIR}/logs/commit_enhanced_*.log" >/dev/null
+}
+
 # ── Local-only file protection ────────────────────────────────────────────────
 
 @test "CLAUDE.md is never staged or committed" {

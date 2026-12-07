@@ -52,7 +52,7 @@ register and finish, and prints one verdict line:
 ```
 
 Exit `3` is the silent no-op case (no `gh` CLI, no auth, no GitHub remote, no active workflow,
-or `CGW_CI_VERIFY=0`). Agents fix-and-retry on exit `1` and report exit `2` as unverified
+no active workflow that runs on a push to the branch, or `CGW_CI_VERIFY=0`). Agents fix-and-retry on exit `1` and report exit `2` as unverified
 rather than green — the procedure is in
 [`skill/references/ci-verification.md`](../skill/references/ci-verification.md).
 
