@@ -183,3 +183,22 @@ _slow_listing="^tests/integration/(${_slow_names})\.bats\$"
   [[ "${output}" == *"not ok 2 second test fails"* ]]
   [[ "${output}" == *"failed: fixture:2 second test fails"* ]]
 }
+
+@test "run.sh CGW_TEST_SHARD splits the selected files into disjoint shards that cover them all" {
+  local all shards="" k
+  all="$(CGW_TEST_LIST=1 bash "${CGW_PROJECT_ROOT}/tests/run.sh" --fast tests/integration/ 2>/dev/null | sort)"
+  for k in 1 2 3; do
+    run --separate-stderr env CGW_TEST_LIST=1 CGW_TEST_SHARD="${k}/3" bash "${CGW_PROJECT_ROOT}/tests/run.sh" --fast tests/integration/
+    [ "${status}" -eq 0 ]
+    [[ "${stderr}" == *"shard ${k}/3: "* ]]
+    shards+="${output}"$'\n'
+  done
+  [ "$(printf "%s" "${shards}" | grep -c .)" -eq "$(printf "%s\n" "${all}" | grep -c .)" ]
+  [ "$(printf "%s" "${shards}" | grep . | sort)" = "${all}" ]
+}
+
+@test "run.sh refuses a CGW_TEST_SHARD that is not k/n with k <= n" {
+  run env CGW_TEST_SHARD=4/3 bash "${CGW_PROJECT_ROOT}/tests/run.sh" --fast tests/integration/
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"CGW_TEST_SHARD must be k/n"* ]]
+}

@@ -13,8 +13,13 @@
 
 set -uo pipefail
 
+partial=0
+if [[ "${1:-}" == "--partial" ]]; then
+  partial=1
+  shift
+fi
 if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 <batch> <tap-file>" >&2
+  echo "Usage: $0 [--partial] <batch> <tap-file>" >&2
   exit 2
 fi
 batch="$1"
@@ -38,7 +43,10 @@ now="$(mktemp)"
 base="$(mktemp)"
 added="$(mktemp)"
 gone="$(mktemp)"
-trap 'rm -f "${now}" "${base}" "${added}" "${gone}"' EXIT
+ran="$(mktemp)"
+trap 'rm -f "${now}" "${base}" "${added}" "${gone}" "${ran}"' EXIT
+# Every test name in this output, skipped or not.
+sed -nE 's/^(not )?ok [0-9]+ (.*)$/\2/p' "${tap}" | sed -E 's/ # skip.*$//' >"${ran}"
 sed -nE 's/^ok [0-9]+ (.*) # skip.*/\1/p' "${tap}" | LC_ALL=C sort >"${now}"
 { grep -vE '^[[:space:]]*(#|$)' "${baseline}" || true; } | tr -d '\r' | LC_ALL=C sort >"${base}"
 
@@ -54,6 +62,10 @@ while IFS= read -r name; do
 done <"${added}"
 while IFS= read -r name; do
   [[ -z "${name}" ]] && continue
+  # A shard runs part of the batch: a listed test that is not in its output is in another shard.
+  if ((partial)) && ! grep -qxF -- "${name}" "${ran}"; then
+    continue
+  fi
   echo "::error::Listed in tests/runtime_skips/${batch}.txt but ran: ${name}. Remove the line." >&2
   fail=1
 done <"${gone}"

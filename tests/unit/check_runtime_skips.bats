@@ -39,6 +39,20 @@ setup() {
   [[ "${stderr}" == *"no TAP result lines"* ]]
 }
 
+@test "--partial ignores a listed test that a shard did not run, but not one it ran" {
+  printf 'ok 1 a test in this shard\n' >"${TAP}"
+  run "${CHECK}" --partial core "${TAP}"
+  [ "${status}" -eq 0 ]
+  printf 'ok 1 lint skips without ruff\n' >"${TAP}"
+  run --separate-stderr "${CHECK}" --partial core "${TAP}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"but ran: lint skips without ruff"* ]]
+  printf 'ok 1 types # skip mypy not installed\n' >"${TAP}"
+  run --separate-stderr "${CHECK}" --partial core "${TAP}"
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"New run-time skip in the core batch: types"* ]]
+}
+
 @test "a batch with no baseline file fails" {
   printf 'ok 1 a test\n' >"${TAP}"
   run --separate-stderr "${CHECK}" slow "${TAP}"

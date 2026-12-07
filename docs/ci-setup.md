@@ -107,7 +107,8 @@ Test prerequisites: `bats-core` v1.13.0, `bats-support` v0.3.0, `bats-assert` v2
 The suite is about 1,500 Bats tests across `tests/unit/` and `tests/integration/`. `tests/run.sh`'s
 default run is **core + fast**: all of `tests/unit/` and `tests/integration/` except the five files in
 `CGW_SLOW_FILES` (in `tests/run.sh`; 257 tests). Every push and PR runs core and fast, as the `core`
-and `fast` matrix legs. The slow files run in two places: the monthly `nightly.yml` (`--slow`), and the
+leg and three `fast` legs: `CGW_TEST_SHARD=k/n` makes `tests/run.sh` keep shard k of n, handing files
+out by `@test` count, and each fast leg runs one shard (about 350 tests). The slow files run in two places: the monthly `nightly.yml` (`--slow`), and the
 `slow-changed` leg, which runs a slow file only when the file itself, `tests/run.sh`, `tests/helpers/`,
 or a script it covers is in the diff (`--slow-changed`, with the paths in `CGW_CHANGED_FILES`). The
 diff base is the PR base on `pull_request` and the previous head on `push`; when no usable base exists

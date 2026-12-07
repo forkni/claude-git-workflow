@@ -184,6 +184,39 @@ if [[ ${#_files[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# CGW_TEST_SHARD=k/n keeps shard k of n of the selected files, so CI can run one batch as n
+# parallel jobs. Files go, largest @test count first, to the shard with the fewest tests so far
+# (lowest number on a tie): the split is the same on every run of the same tree.
+if [[ -n "${CGW_TEST_SHARD:-}" ]]; then
+  if ! [[ "${CGW_TEST_SHARD}" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] ||
+    ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+    echo "[run.sh] CGW_TEST_SHARD must be k/n with 1 <= k <= n, got '${CGW_TEST_SHARD}'" >&2
+    exit 2
+  fi
+  _shard_k="${BASH_REMATCH[1]}"
+  _shard_n="${BASH_REMATCH[2]}"
+  _load=()
+  for ((_i = 1; _i <= _shard_n; _i++)); do _load[_i]=0; done
+  _kept=()
+  while IFS=' ' read -r _count f; do
+    _best=1
+    for ((_i = 2; _i <= _shard_n; _i++)); do
+      ((_load[_i] < _load[_best])) && _best="${_i}"
+    done
+    _load[_best]=$((_load[_best] + _count))
+    ((_best == _shard_k)) && _kept+=("${f}")
+  done < <(for f in "${_files[@]}"; do
+    printf '%s %s\n' "$(grep -c '^@test ' "${f}")" "${f}"
+  done | LC_ALL=C sort -k1,1nr -k2,2)
+  _files=("${_kept[@]+"${_kept[@]}"}")
+  _filtered=1
+  if [[ ${#_files[@]} -eq 0 ]]; then
+    echo "[run.sh] shard ${CGW_TEST_SHARD} has no files -- nothing to run."
+    exit 0
+  fi
+  printf '[run.sh] shard %s: %d file(s), %d test(s)\n' "${CGW_TEST_SHARD}" "${#_files[@]}" "${_load[_shard_k]}" >&2
+fi
+
 if [[ "${CGW_TEST_LIST:-0}" == "1" ]]; then
   printf '%s\n' "${_files[@]}"
   exit 0
