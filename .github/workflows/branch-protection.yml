@@ -208,7 +208,16 @@ jobs:
             printf 'Changed files:\n%s\n' "${CGW_CHANGED_FILES}"
           fi
           read -r -a args <<<"${RUN_ARGS}"
-          CGW_TEST_JOBS=4 bash tests/run.sh "${args[@]}"
+          # The TAP copy feeds the run-time skip ratchet below (shell: bash sets pipefail).
+          CGW_TEST_JOBS=4 bash tests/run.sh "${args[@]}" | tee "${RUNNER_TEMP}/bats.tap"
+
+      # A test that skips when a tool is missing passes without running. slow-changed runs a
+      # different set of files on each push, so it has no fixed baseline.
+      - name: Check run-time skips against tests/runtime_skips/
+        if: matrix.batch != 'slow-changed'
+        env:
+          BATCH: ${{ matrix.batch }}
+        run: bash tests/check_runtime_skips.sh "${BATCH}" "${RUNNER_TEMP}/bats.tap"
 
   all-gates-green:
     name: all-gates-green

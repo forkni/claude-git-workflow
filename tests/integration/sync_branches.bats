@@ -208,6 +208,18 @@ _push_remote_commit() {
   [ -f "${TEST_REPO_DIR}/remote_file.txt" ]
 }
 
+@test "changes that do not restore cleanly after the sync exit 1 and keep the stash" {
+  _push_remote_commit "development" "clash.txt"
+  echo "local change" > "${TEST_REPO_DIR}/clash.txt"
+  git -C "${TEST_REPO_DIR}" add clash.txt
+
+  run _run_sync ""
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"[WARN] SYNC DONE -- LOCAL CHANGES NOT RESTORED CLEANLY"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" stash list | wc -l)" -eq 1 ]
+  [ -f "${TEST_REPO_DIR}/clash.txt" ]
+}
+
 @test "uncommitted changes are not stashed during dry-run" {
   echo "dry run dirty" > "${TEST_REPO_DIR}/dirty_dry.txt"
   git -C "${TEST_REPO_DIR}" add dirty_dry.txt

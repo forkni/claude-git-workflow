@@ -176,10 +176,19 @@ EOF
   git_dir="$(git -C "${TEST_REPO_DIR}" rev-parse --absolute-git-dir)"
   : >"${git_dir}/index.lock"
   git -C "${TEST_REPO_DIR}" rev-parse HEAD >"${git_dir}/MERGE_HEAD"
-  ( sleep 1 && rm -f "${git_dir}/index.lock" ) &
+  # Release the lock once the wait has begun (err_tee copies the line to logfile): a fixed
+  # timer can fire before the check under a parallel run, and the wait path goes untested.
+  logfile="${BATS_TEST_TMPDIR}/lock.log"
+  (
+    for _ in $(seq 60); do
+      grep -qs -- 'waiting up to' "${logfile}" && break
+      sleep 0.5
+    done
+    rm -f "${git_dir}/index.lock"
+  ) &
   local bg_pid=$!
 
-  CGW_INDEX_LOCK_WAIT_SECONDS=8 run ensure_no_stale_index_lock
+  CGW_INDEX_LOCK_WAIT_SECONDS=30 run ensure_no_stale_index_lock
   wait "${bg_pid}" 2>/dev/null || true
 
   [ "${status}" -eq 0 ]

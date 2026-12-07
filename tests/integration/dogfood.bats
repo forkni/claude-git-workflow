@@ -26,19 +26,28 @@ _installed_hook_or_skip() {
   grep -q 'claude-git-workflow' "${hook}" || skip "installed $1 hook is not a CGW hook"
 }
 
+# _assert_hook_current <name>: .git/hooks/<name> matches hooks/<name>. install_hooks.sh
+# copies from the git-ignored .githooks/, not from hooks/, so name both steps on a mismatch.
+_assert_hook_current() {
+  _assert_same_lf "${CGW_PROJECT_ROOT}/hooks/$1" "${CGW_PROJECT_ROOT}/.git/hooks/$1" && return 0
+  echo ".git/hooks/$1 differs from hooks/$1. install_hooks.sh installs the .githooks/ copy:"
+  echo "  cp hooks/$1 .githooks/$1 && ./scripts/git/install_hooks.sh"
+  return 1
+}
+
 @test "dogfood: installed pre-commit hook matches hooks/pre-commit" {
   _installed_hook_or_skip pre-commit
-  _assert_same_lf "${CGW_PROJECT_ROOT}/hooks/pre-commit" "${CGW_PROJECT_ROOT}/.git/hooks/pre-commit"
+  _assert_hook_current pre-commit
 }
 
 @test "dogfood: installed pre-push hook matches hooks/pre-push" {
   _installed_hook_or_skip pre-push
-  _assert_same_lf "${CGW_PROJECT_ROOT}/hooks/pre-push" "${CGW_PROJECT_ROOT}/.git/hooks/pre-push"
+  _assert_hook_current pre-push
 }
 
 @test "dogfood: installed pre-rebase hook matches hooks/pre-rebase" {
   _installed_hook_or_skip pre-rebase
-  _assert_same_lf "${CGW_PROJECT_ROOT}/hooks/pre-rebase" "${CGW_PROJECT_ROOT}/.git/hooks/pre-rebase"
+  _assert_hook_current pre-rebase
 }
 
 @test "dogfood: local skill copy matches skill/" {

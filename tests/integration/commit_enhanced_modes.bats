@@ -301,10 +301,17 @@ TABLE
   git -C "${TEST_REPO_DIR}" add retry_test.txt
 
   # The lock exists BEFORE the script starts, so the wait path must run: a lock created
-  # on a timer could land after the commit and leave that path untested.
+  # on a timer could land after the commit and leave that path untested. It is released
+  # only once the script's log shows the wait began: a fixed timer raced the script's
+  # start-up, which under a parallel run took longer than the timer (13 of 24 runs).
+  export CGW_LOG_DIR="${TEST_TMPDIR}/lock_logs"
+  export CGW_INDEX_LOCK_WAIT_SECONDS=30
   touch "${TEST_REPO_DIR}/.git/index.lock"
   (
-    sleep 1
+    for _ in $(seq 60); do
+      grep -qs -- '\[cgw-lock\] index.lock is' "${CGW_LOG_DIR}"/commit_enhanced_*.log && break
+      sleep 0.5
+    done
     rm -f "${TEST_REPO_DIR}/.git/index.lock"
   ) 3>&- &
   local bg_pid=$!

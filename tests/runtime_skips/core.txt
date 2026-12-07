@@ -1,0 +1,6 @@
+# Bats tests that skip at run time in the core batch on ubuntu-latest (branch-protection.yml).
+# One test name per line; checked by tests/check_runtime_skips.sh. The comment above each
+# name is its skip reason on CI.
+
+# ruff not installed
+A4: default ruff args honour extend-exclude for explicitly passed files
