@@ -195,6 +195,8 @@ if [[ -n "${CGW_TEST_SHARD:-}" ]]; then
   fi
   _shard_k="${BASH_REMATCH[1]}"
   _shard_n="${BASH_REMATCH[2]}"
+  # The tests themselves start run.sh (run_sh.bats): they must see the whole selection.
+  export -n CGW_TEST_SHARD
   _load=()
   for ((_i = 1; _i <= _shard_n; _i++)); do _load[_i]=0; done
   _kept=()
