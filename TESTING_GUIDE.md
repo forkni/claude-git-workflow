@@ -213,6 +213,7 @@ flowchart LR
     - `tests/integration/push_validated.bats`: `bug #C3`
   - Wired `bash tests/check_skipped_bats.sh` into the CI `validate` job.
 - **Outcome**: Verified locally that `tests/check_skipped_bats.sh` passes with **0 unrecorded skips** across 51 test files. Any new unconditional skip introduced in a PR immediately fails CI.
+- **Run-time skips (2026-12-07)**: a conditional skip (`command -v ruff || skip`) passes on CI without running, and the static check cannot see it. The `core` and `fast` jobs now tee their TAP output into `tests/check_runtime_skips.sh`, which compares the `# skip` lines with `tests/runtime_skips/<batch>.txt`. A new run-time skip fails the job, and so does a listed test that runs now.
 
 #### Phase 6 Before/After Table
 

@@ -1,0 +1,30 @@
+# Bats tests that skip at run time in the fast batch on ubuntu-latest (branch-protection.yml).
+# One test name per line; checked by tests/check_runtime_skips.sh. The comment above each
+# name is its skip reason on CI.
+
+# pyrefly not installed
+--ref: a package installed in the venv still resolves (isolation causes no false red)
+# pyrefly not installed
+--ref: committing the module makes the editable-install snapshot pass
+# mypy not installed
+--ref: editable-install .pth does not leak an uncommitted module (mypy)
+# pyrefly not installed
+--ref: editable-install .pth does not leak an uncommitted module (pyrefly)
+# pyright not installed
+--ref: editable-install .pth does not leak an uncommitted module (pyright)
+# cmd.exe installer test only runs on Windows
+cgw-batch-install.cmd completes when the project carries its own bash.cmd
+# cmd.exe installer test only runs on Windows
+cgw-batch-install.cmd does not overwrite locally established test gate in .githooks/pre-push
+# cmd.exe installer test only runs on Windows
+cgw-batch-install.cmd reports a kept customised hook as a warning, exit 0
+# bug #C3: push_validated.sh does not protect CGW_SOURCE_BRANCH -- unskip after protected-branch refactor
+force-push to source branch (development) blocked in non-interactive
+# junction recursion is Windows-specific
+raw git worktree remove leaves the main worktree's tooling intact
+# junction recursion is Windows-specific
+recursive delete of a linked worktree leaves the main worktree's tooling intact
+# Windows cmd.exe test only
+registered Antigravity hook command executes without syntax errors via cmd.exe on Windows
+# bug #C2: create_release.sh silently accepts untracked files -- unskip after working-tree-state refactor
+untracked source files rejected when tagging release
