@@ -447,6 +447,40 @@ _ci_pr_mode() {
     return "${rc}"
   fi
 
+  # (2b) Settle, as branch mode does: workflows register their checks independently, and a
+  # fast one can finish before a slow one shows any check. Judging the first set alone gave
+  # a false green (PR 120: docs green, tests not yet registered). Wait until the set of
+  # checks is unchanged for 10s and every required workflow is present (cap 60s). All
+  # checks are still judged below, required or not: dropping some could only hide a red.
+  local keys prev_keys stable=0 settle=0 missing
+  prev_keys=$(printf '%s\n' "${rows}" | awk -F'\t' '{print $2 "/" $3}' | sort | paste -sd ',' -)
+  missing=$(_ci_required_missing "${rows}")
+  while [[ ${stable} -lt 10 || -n "${missing}" ]]; do
+    if [[ ${settle} -ge 60 ]]; then
+      if [[ -n "${missing}" ]]; then
+        _ci_out "CI: unverified -- required workflow(s) not registered on PR #${pr} head ${head_sha:0:7}: $(echo "${missing}" | paste -sd ',' -)"
+        log_section_end "PR CHECKS" "${logfile}" "1" >&2
+        return 2
+      fi
+      break
+    fi
+    _ci_sleep 3
+    settle=$((settle + 3))
+    rows=$(_ci_list_checks "${pr}") || {
+      _ci_out "CI: unverified -- gh pr checks failed for PR #${pr} (see ${logfile})"
+      log_section_end "PR CHECKS" "${logfile}" "1" >&2
+      return 2
+    }
+    keys=$(printf '%s\n' "${rows}" | awk -F'\t' '{print $2 "/" $3}' | sort | paste -sd ',' -)
+    if [[ "${keys}" == "${prev_keys}" ]]; then
+      stable=$((stable + 3))
+    else
+      stable=0
+      prev_keys="${keys}"
+    fi
+    missing=$(_ci_required_missing "${rows}")
+  done
+
   # (3) Poll until nothing is pending, re-reading the head each round (a push mid-wait
   # invalidates the verdict).
   local bucket workflow name link state pending head_now rc

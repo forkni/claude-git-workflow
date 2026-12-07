@@ -526,6 +526,33 @@ _may_run() {
   [ "${output}" == "CI: green ${sha}" ]
 }
 
+@test "PR mode: a workflow that registers after another one finished is waited for" {
+  # 63e56e6 (PR 120): the docs workflow finished in seconds, before the test workflow
+  # registered any check. The gate judged that first set alone and printed CI: green.
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_CHECKS_JSON="${CHECK_DOCS_PASS}"
+  export MOCK_GH_CHECKS_JSON_AFTER=2
+  export MOCK_GH_CHECKS_JSON_LATER="${CHECK_BP_FAIL}\n${CHECK_DOCS_PASS}"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 1 ]
+  [ "${output}" == "CI: red Branch Protection https://github.com/forkni/claude-git-workflow/actions/runs/201" ]
+}
+
+@test "PR mode: a required workflow that never registers is unverified: exit 2" {
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_CHECKS_JSON="${CHECK_DOCS_PASS}"
+  export CGW_CI_REQUIRED_WORKFLOWS="Branch Protection"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == "CI: unverified -- required workflow(s) not registered on PR #42 head ${pushed:0:7}: Branch Protection" ]]
+}
+
 @test "PR mode: checks that register a little after the push are waited for: green" {
   # Real gh fails with "no checks reported on the '<branch>' branch" until the
   # first check of a fresh head registers; that is lag, not a failed gate.
