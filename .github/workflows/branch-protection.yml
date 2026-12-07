@@ -147,7 +147,7 @@ jobs:
           exit $failed
 
   test:
-    name: Run Test Suite (${{ matrix.batch }}, ${{ matrix.os }})
+    name: Run Test Suite (${{ matrix.batch }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -158,10 +158,14 @@ jobs:
         # the script it covers, changed. The whole slow list runs monthly (nightly.yml).
         # Windows is covered by the monthly nightly only: its fast batch needs 20+ minutes, far
         # outside the commit-stage budget (measured on PR #48).
+        # fast runs as three shards (CGW_TEST_SHARD in tests/run.sh): one job took about 4
+        # minutes, the longest wait on a PR.
         include:
-          - { os: ubuntu-latest, batch: core, args: '--fast tests/unit/' }
-          - { os: ubuntu-latest, batch: fast, args: '--fast tests/integration/' }
-          - { os: ubuntu-latest, batch: slow-changed, args: '--slow-changed' }
+          - { os: ubuntu-latest, batch: core, args: '--fast tests/unit/', shard: '' }
+          - { os: ubuntu-latest, batch: fast, args: '--fast tests/integration/', shard: '1/3' }
+          - { os: ubuntu-latest, batch: fast, args: '--fast tests/integration/', shard: '2/3' }
+          - { os: ubuntu-latest, batch: fast, args: '--fast tests/integration/', shard: '3/3' }
+          - { os: ubuntu-latest, batch: slow-changed, args: '--slow-changed', shard: '' }
 
     defaults:
       run:
@@ -190,6 +194,7 @@ jobs:
         env:
           BATCH: ${{ matrix.batch }}
           RUN_ARGS: ${{ matrix.args }}
+          CGW_TEST_SHARD: ${{ matrix.shard }}
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
@@ -217,7 +222,12 @@ jobs:
         if: matrix.batch != 'slow-changed'
         env:
           BATCH: ${{ matrix.batch }}
-        run: bash tests/check_runtime_skips.sh "${BATCH}" "${RUNNER_TEMP}/bats.tap"
+          SHARD: ${{ matrix.shard }}
+        # A shard runs part of the batch: --partial ignores listed tests that are in another shard.
+        run: |
+          partial=()
+          [[ -n "${SHARD}" ]] && partial=(--partial)
+          bash tests/check_runtime_skips.sh "${partial[@]}" "${BATCH}" "${RUNNER_TEMP}/bats.tap"
 
   all-gates-green:
     name: all-gates-green

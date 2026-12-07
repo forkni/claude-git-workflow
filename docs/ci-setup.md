@@ -6,7 +6,7 @@ Four workflows are included in `.github/workflows/` (configured with immutable c
 
 | Workflow | Trigger | Checks |
 |----------|---------|--------|
-| `branch-protection.yml` | Push/PR to `development`, `main` | Parallel gates: local-only file detection & `.gitattributes` & Bats skip-count ratchet (`validate`), and on the `core` and `fast` test jobs a ratchet of the tests that skip at run time (`tests/check_runtime_skips.sh` against `tests/runtime_skips/<batch>.txt`); ShellCheck, shfmt format (blocking), `actionlint` & `zizmor` workflow lint, snippet lint & command verification (`lint`); 3-leg test matrix on `ubuntu-latest` (`core` = `tests/unit/`, `fast` = the other integration files, `slow-changed` = a slow file only when it or the script it covers changed); aggregate required status check (`all-gates-green`). |
+| `branch-protection.yml` | Push/PR to `development`, `main` | Parallel gates: local-only file detection & `.gitattributes` & Bats skip-count ratchet (`validate`), and on the `core` and `fast` test jobs a ratchet of the tests that skip at run time (`tests/check_runtime_skips.sh` against `tests/runtime_skips/<batch>.txt`); ShellCheck, shfmt format (blocking), `actionlint` & `zizmor` workflow lint, snippet lint & command verification (`lint`); 5-leg test matrix on `ubuntu-latest` (`core` = `tests/unit/`, `fast` = the other integration files, run as three shards (`CGW_TEST_SHARD=k/n`), `slow-changed` = a slow file only when it or the script it covers changed); aggregate required status check (`all-gates-green`). |
 | `docs-validation.yml` | Push to `development`/`main` or a PR that changes `*.md` files (except `CLAUDE.md`, `MEMORY.md`) | Markdown linting (`markdownlint-cli2`, blocking), spelling of `README.md`, `skill/`, `command/` (`typos`, blocking), broken link validation (`lychee`, advisory). |
 | `nightly.yml` | Scheduled (monthly, 1st at 03:00 UTC) / manual dispatch | Slow test files on `ubuntu-latest` (`--slow`) and the full suite on `windows-latest` (`--all`), complete documentation link audit, and tooling/snippet drift canary. |
 | `release.yml` | Tag push matching `v*` | Creates GitHub Release with auto-generated notes and source archives with scoped `contents: write`. |
@@ -107,7 +107,8 @@ Test prerequisites: `bats-core` v1.13.0, `bats-support` v0.3.0, `bats-assert` v2
 The suite is about 1,500 Bats tests across `tests/unit/` and `tests/integration/`. `tests/run.sh`'s
 default run is **core + fast**: all of `tests/unit/` and `tests/integration/` except the five files in
 `CGW_SLOW_FILES` (in `tests/run.sh`; 257 tests). Every push and PR runs core and fast, as the `core`
-and `fast` matrix legs. The slow files run in two places: the monthly `nightly.yml` (`--slow`), and the
+leg and three `fast` legs: `CGW_TEST_SHARD=k/n` makes `tests/run.sh` keep shard k of n, handing files
+out by `@test` count, and each fast leg runs one shard (about 350 tests). The slow files run in two places: the monthly `nightly.yml` (`--slow`), and the
 `slow-changed` leg, which runs a slow file only when the file itself, `tests/run.sh`, `tests/helpers/`,
 or a script it covers is in the diff (`--slow-changed`, with the paths in `CGW_CHANGED_FILES`). The
 diff base is the PR base on `pull_request` and the previous head on `push`; when no usable base exists
