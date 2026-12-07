@@ -20,6 +20,10 @@
 - **The hooks, `verify_ci.sh` and `merge_pr.sh` refuse libraries that do not match them**: all worktrees share the installed hooks, but each one can load its own `scripts/git` libraries, so a half-applied tooling update paired a new hook with old functions. Bash ran on past the `command not found`, and `pre-push` printed `all checks passed` for commits that it must block. `pre-commit` and `pre-push` now stop when a function that they call is missing. `verify_ci.sh` prints `CI: unverified` (exit `2`) in that case, not `not applicable`; when only the push-trigger reader is missing, it keeps its registration wait.
 - **`hooks/pre-push` refuses an autosquash commit on a guarded branch**: a `fixup!`, `squash!` or `amend!` commit pushed to the source, target or a protected branch is refused, with the `rebase_safe.sh --squash-last <N> --autosquash --non-interactive` remedy. On any other branch it is pushed. Before this release, the hook refused these commits on every branch as non-conventional.
 
+### Bug Fixes
+
+- **`verify_ci.sh --pr` no longer reports a false green**: it judged the first set of checks that appeared. A workflow that finished in seconds (docs validation) gave `CI: green` before the test workflow had registered any check (seen on PR #120). PR mode now waits, as branch mode does, until the set of checks is unchanged for 10 seconds (60 at most). It also waits for each workflow in `CGW_CI_REQUIRED_WORKFLOWS`, and prints `CI: unverified` (exit `2`) when one never registers. Before, PR mode ignored that setting. PR mode still judges every check, so a failed check outside the list is red. While it waits, a push to the PR or checks that disappear give `CI: unverified` (exit `2`), never a verdict for the old head.
+
 ## v0.26.2 (2026-11-28)
 
 > Changes since `v0.26.1`

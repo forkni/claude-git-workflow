@@ -140,7 +140,7 @@ runs the fix loop.
 | `CGW_CI_TIMEOUT_SECONDS` | `900` | Max wait for all resolved runs to reach a terminal state |
 | `CGW_CI_POLL_INTERVAL` | `15` | Seconds between run-list / check refreshes while watching |
 | `CGW_CI_MAX_FIX_ROUNDS` | `3` | Fix → push → re-run attempts before stopping (agent-facing, not read by the script) |
-| `CGW_CI_REQUIRED_WORKFLOWS` | *(empty)* | Comma-separated workflow names (e.g. `Branch Protection,Docs Validation`); when set, only these are judged and all of them must register. Empty = judge every triggered workflow |
+| `CGW_CI_REQUIRED_WORKFLOWS` | *(empty)* | Comma-separated workflow names (e.g. `Branch Protection,Docs Validation`); when set, all of them must register; `--branch` judges only these, `--pr` still judges every check on the PR. Empty = judge every triggered workflow |
 
 ```bash
 [[ -f .cgw.conf ]] && . ./.cgw.conf

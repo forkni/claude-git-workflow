@@ -502,7 +502,8 @@ CGW_CI_POLL_INTERVAL="15"
 CGW_CI_MAX_FIX_ROUNDS="3"
 
 # Comma-separated workflow names to judge (e.g. "Branch Protection,Docs Validation").
-# When set, only these workflows count and every one of them must register.
+# When set, every one of them must register. --branch judges only these;
+# --pr still judges every check on the PR, so a failed check outside the list is red.
 # Empty = judge every workflow run the push triggered (default).
 CGW_CI_REQUIRED_WORKFLOWS=""
 
