@@ -56,9 +56,12 @@ _show_help() {
   echo "Refuses to run on a dirty working tree. Exits non-zero if the tree is not clean afterwards."
 }
 
-# Porcelain entries that matter: the logs/ dir this very run creates is not "dirty".
+# Porcelain entries that matter: the log files this very run creates are not "dirty".
 _dirty_entries() {
-  git status --porcelain --untracked-files=all 2>/dev/null | grep -v -E '^.. logs/' || true
+  local line
+  while IFS= read -r line; do
+    cgw_is_log_path "${line:3}" || printf '%s\n' "${line}"
+  done < <(git status --porcelain --untracked-files=all 2>/dev/null)
 }
 
 # _tool <name>: the project's refreshed copy of a CGW script, else the running one.
@@ -353,7 +356,7 @@ main() {
   mapfile -d '' -t entries < <(git status --porcelain -z --untracked-files=all 2>/dev/null)
   for e in "${entries[@]+"${entries[@]}"}"; do
     p="${e:3}"
-    [[ -z "${p}" || "${p}" == logs/* ]] && continue
+    if [[ -z "${p}" ]] || cgw_is_log_path "${p}"; then continue; fi
     paths+=("${p}")
   done
   if [[ ${#paths[@]} -eq 0 ]]; then

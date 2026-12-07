@@ -321,6 +321,7 @@ _may_run() {
     "'on':\n  pull_request:" \
     "on:\n  push:\n    branches:\n      - main\n      - 'release/**'  # releases\n    paths:\n      - src/**\n  pull_request:" \
     "on:\n  push:\n    tags:\n      - v*" \
+    "on:\n  push:\n    branches: ['**/main']" \
     "name: push it\non:\n  pull_request:\njobs:\n  push:\n    steps:\n      - run: git push"; do
     if _may_run "${yaml}"; then
       echo "kept the wait for: ${yaml}"
@@ -352,7 +353,10 @@ _may_run() {
     "on:\n  create:\n  pull_request:" \
     "on: push\njobs:\n  push:\n    steps:\n      - uses: a/b@v1\n        with:\n          tags: x" \
     "jobs:\n  push:\n    with:\n      tags: x\non:\n  push:\n    branches: ['**']" \
-    "on:\n\tpush:\n\t\ttags: [v1]"; do
+    "on:\n\tpush:\n\t\ttags: [v1]" \
+    "on:\n  push:\n    branches: ['**/development']" \
+    "on:\n  push:\n    branches:\n      - *dev" \
+    "on:\n  push:\n    branches: [main, *dev]"; do
     _may_run "${yaml}" || {
       echo "reported no trigger for: ${yaml}"
       return 1
@@ -394,6 +398,8 @@ _may_run() {
 @test "branch mode: an open PR, no workflow file or a failed gh call keeps the wait: exit 2" {
   _no_trigger_setup
   MOCK_GH_PR_LIST_STACKED="1" run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 2 ]
+  MOCK_GH_REPO_FORK="true" run --separate-stderr _run_verify_ci --branch development
   [ "${status}" -eq 2 ]
   MOCK_GH_WORKFLOW_FILES="" run --separate-stderr _run_verify_ci --branch development
   [ "${status}" -eq 2 ]
@@ -581,4 +587,47 @@ _may_run() {
   run bash -c "jq -r '${filter}' <<<'[{\"bucket\":\"pass\",\"workflow\":\"Branch Protection\",\"name\":\"validate\",\"link\":\"https://x/1\",\"state\":\"SUCCESS\"}]' | tr -d '\r'"
   [ "${status}" -eq 0 ]
   [ "${output}" == $'pass\tBranch Protection\tvalidate\thttps://x/1' ]
+}
+
+# ── Older libraries than the script (a half-applied tooling update) ───────────
+
+# _run_verify_ci_without <function> <args...> -- verify_ci.sh from a copy of scripts/git whose
+# libraries lack <function>
+_run_verify_ci_without() {
+  local fn="${1}" lib="${MOCK_BIN_DIR}/oldlib"
+  shift
+  mkdir -p "${lib}"
+  cp "${CGW_PROJECT_ROOT}"/scripts/git/*.sh "${lib}/"
+  printf '\nunset -f %s\n' "${fn}" >>"${lib}/_common.sh"
+  (
+    cd "${TEST_REPO_DIR}" || exit 1
+    export PROJECT_ROOT="${TEST_REPO_DIR}"
+    export CGW_NON_INTERACTIVE=1
+    bash "${lib}/verify_ci.sh" "$@"
+  )
+}
+
+@test "older libraries without the push-trigger reader keep the wait: exit 2, not 3" {
+  _no_trigger_setup
+  run --separate-stderr _run_verify_ci_without cgw_workflow_may_run_on_push --branch development
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == "CI: unverified"* ]]
+}
+
+@test "a missing library function is unverified, never not applicable: exit 2" {
+  install_mock_gh
+  run --separate-stderr _run_verify_ci_without cgw_require_gh --branch development
+  [ "${status}" -eq 2 ]
+  [ "${output}" == "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no cgw_require_gh)" ]
+}
+
+@test "verify_ci.sh lists every library function it calls in _NEEDS" {
+  local script="${CGW_PROJECT_ROOT}/scripts/git/verify_ci.sh" listed called
+  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${script}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
+  # cgw_workflow_may_run_on_push is optional: without it the script only waits.
+  called=$(sed '/^_NEEDS=(/,/)/d' "${script}" | grep -v '^[[:space:]]*#' |
+    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u |
+    grep -vx 'cgw_workflow_may_run_on_push')
+  [ -n "${listed}" ]
+  [ "${listed}" == "${called}" ]
 }

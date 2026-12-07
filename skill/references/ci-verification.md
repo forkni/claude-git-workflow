@@ -322,9 +322,11 @@ without the 30-second wait for a run to register. All of these must hold:
   updates and the Copilot reviewer. Any other one (CodeQL default setup, Pages) keeps the wait.
 - `<name>` is the head of no open PR. A `pull_request` workflow reports on that head, so the
   wait stays.
+- The repo is not a fork. A PR from a fork lives in the upstream repo, which this check does
+  not read.
 
 Any doubt keeps the wait and the old verdict (`CI: unverified` after 30 seconds): a YAML that
 `gh` cannot read (a workflow file that never ran is one), `on: push`, `on: [push, ...]`,
 `push: {...}`, a `branches-ignore:` filter, a pattern with a character other than letters,
-digits, `.`, `_`, `/`, `-` and `*`, or a failed `gh` call. After `create_pr.sh`, use
+digits, `.`, `_`, `/`, `-` and `*`, a YAML alias as a pattern, or a failed `gh` call. After `create_pr.sh`, use
 `--pr <N> --sha <sha>`: that mode reads the checks of the PR.

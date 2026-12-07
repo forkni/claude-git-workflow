@@ -52,6 +52,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/git/_common.sh
 source "${SCRIPT_DIR}/_common.sh"
 
+# A half-applied update can pair this script with older libraries. A missing function exits
+# 127, which the probes below would read as "not applicable" (exit 3): report unverified.
+# cgw_workflow_may_run_on_push is not listed: without it the script only waits.
+_NEEDS=(cgw_active_workflows cgw_default_branch cgw_net_git cgw_pr_view
+  cgw_remote_owner_repo cgw_require_gh cgw_set_non_interactive)
+for _fn in "${_NEEDS[@]}"; do
+  declare -F "${_fn}" >/dev/null && continue
+  echo "CI: unverified -- scripts/git libraries do not match verify_ci.sh (no ${_fn})"
+  exit 2
+done
+
 # gh --jq filters (gojq built into gh: no external jq needed). Both print raw TSV rows.
 # Runs: newest run per workflow+event (reruns replace their predecessor), oldest first.
 readonly _CI_RUNS_JQ='group_by([.workflowName, .event]) | map(max_by(.databaseId)) | sort_by(.databaseId) | .[] | "\(.databaseId)\t\(.workflowName)\t\(.event)\t\(.status)\t\(.conclusion)\t\(.url)"'
@@ -150,10 +161,12 @@ _ci_no_runs() {
 #   - `.github/workflows` on <branch> has workflow files, and the YAML of each one shows that a
 #     push to <branch> does not start it. The files of the branch are read, not the repo's
 #     list of workflows: a workflow that the branch adds is in no list yet;
-#   - <branch> is the head of no open PR (a pull_request workflow reports on that head).
+#   - <branch> is the head of no open PR (a pull_request workflow reports on that head);
+#   - the repo is not a fork: a PR from a fork lives in the upstream repo, where the
+#     PR list of this repo does not show it.
 # Any doubt (gh failed, a YAML form the reader does not know) returns 1.
 _ci_no_trigger_for_push() {
-  local branch="${1}" dynamic path files file open
+  local branch="${1}" dynamic path files file fork open rc
   [[ "${ci_ref_is_branch}" -eq 1 && -z "${ci_required}" ]] || return 1
   [[ "${branch}" != "$(cgw_default_branch)" ]] || return 1
   dynamic=$(gh workflow list --repo "${ci_repo}" --limit 1000 --json path,state \
@@ -169,8 +182,12 @@ _ci_no_trigger_for_push() {
   [[ -n "${files}" ]] || return 1
   while IFS= read -r file; do
     [[ -z "${file}" ]] && continue
-    cgw_workflow_may_run_on_push "${ci_repo}" "${file}" "${branch}" "${logfile}" && return 1
+    rc=0
+    cgw_workflow_may_run_on_push "${ci_repo}" "${file}" "${branch}" "${logfile}" || rc=$?
+    [[ "${rc}" -eq 1 ]] || return 1 # only an explicit "cannot run" (1) skips the wait; 127 does not
   done <<<"${files}"
+  fork=$(gh api "repos/${ci_repo}" --jq '.fork' 2>>"${logfile}" | tr -d '\r') || return 1
+  [[ "${fork}" == "false" ]] || return 1
   open=$(gh pr list --repo "${ci_repo}" --head "${branch}" --state open --json number --jq 'length' 2>>"${logfile}" | tr -d '\r') || return 1
   [[ "${open}" == "0" ]]
 }

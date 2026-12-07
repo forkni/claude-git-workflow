@@ -87,6 +87,19 @@ load '_commit_common'
   [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: dev commit" ]
 }
 
+@test "an amend! commit needs a body that starts with a valid subject" {
+  echo "x" >"${TEST_REPO_DIR}/b.txt"
+  git -C "${TEST_REPO_DIR}" add b.txt
+  run _run_commit "--skip-lint \"amend! feat: dev commit\""
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"amend! commit needs"* ]]
+  run _run_commit "--skip-lint \"amend! feat: dev commit\" --body \"Detail only.\""
+  [ "${status}" -eq 1 ]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: dev commit" ]
+  run _run_commit "--skip-lint \"amend! feat: dev commit\" --body \"feat: better subject\""
+  [ "${status}" -eq 0 ]
+}
+
 # ── CGW_LOG_DIR ───────────────────────────────────────────────────────────────
 # Each linked worktree got a logs/ folder from the wrappers. CGW_LOG_DIR in the
 # main worktree's .cgw.conf (which a linked worktree falls back to) moves them.
@@ -107,6 +120,14 @@ load '_commit_common'
   [ ! -e "${wt}/logs" ]
   compgen -G "${shared}/commit_enhanced_*.log" >/dev/null
   [ -z "$(git -C "${wt}" status --porcelain)" ]
+}
+
+@test "a CGW_LOG_DIR inside the project does not trip --strict-untracked" {
+  echo "d" >"${TEST_REPO_DIR}/d.txt"
+  git -C "${TEST_REPO_DIR}" add d.txt
+  CGW_LOG_DIR="build-logs" run _run_commit "--skip-lint --strict-untracked \"feat: add d\""
+  [ "${status}" -eq 0 ]
+  compgen -G "${TEST_REPO_DIR}/build-logs/commit_enhanced_*.log" >/dev/null
 }
 
 @test "without CGW_LOG_DIR the logs still go to logs/ in the project" {

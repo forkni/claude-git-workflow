@@ -290,12 +290,13 @@ cgw_workflow_may_run_on_pr() {
 # Any other form returns 0: an unreadable YAML, `on: push`, `on: [push, ...]`, `push: {...}`,
 # a `create` trigger, a `branches-ignore:` filter, a quoted or merged (`<<`) filter key, a filter key with a space before its colon, a tab,
 # a pattern with a character other than letters, digits, `.`, `_`, `/`, `-` and `*` (GitHub
-# reads `?`, `+`, `[` and `!` in its own way), a list form the reader does not know. Unknown
-# counts as "may run", so a caller that skips a wait on the answer 1 fails toward waiting. A
-# `*` is matched as bash does (it also matches `/`), which can only add matches. Do not call
-# it for a tag.
+# reads `?`, `+`, `[` and `!` in its own way), an unquoted leading `*` (a YAML alias), a list
+# form the reader does not know. Unknown counts as "may run", so a caller that skips a wait on
+# the answer 1 fails toward waiting. A `*` is matched as bash does (it also matches `/`), and
+# `**/` is read as `*` (GitHub lets it match no folder), which can only add matches. Do not
+# call it for a tag.
 cgw_workflow_may_run_on_push() {
-  local yaml on_block block branch="${3}" pattern patterns
+  local yaml on_block block branch="${3}" pattern patterns star='*'
   yaml=$(gh workflow view --repo "${1}" --yaml --ref "${branch}" -- "${2}" 2>>"${4:-/dev/null}" | tr -d '\r') || return 0
   [[ -n "${yaml}" ]] || return 0
   yaml=$(grep -v '^[[:space:]]*#' <<<"${yaml}")
@@ -333,6 +334,7 @@ cgw_workflow_may_run_on_push() {
       sub(/[[:space:]]+#.*$/, "", s)
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
       if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2)
+      else if (s ~ /^\*/) s = "?" # an unquoted leading * is a YAML alias, not a pattern
       return s
     }
     inlist && indent($0) <= depth && $0 !~ /^ *- / { exit }
@@ -355,6 +357,8 @@ cgw_workflow_may_run_on_push() {
   [[ -n "${patterns}" ]] || return 0
   while IFS= read -r pattern; do
     [[ "${pattern}" =~ ^[A-Za-z0-9._/*-]+$ ]] || return 0
+    # GitHub lets `**/` match no folder at all; `*` in its place only adds matches.
+    pattern="${pattern//\*\*\//${star}}"
     # shellcheck disable=SC2053  # the right side is a glob pattern on purpose
     [[ "${branch}" == ${pattern} ]] && return 0
   done <<<"${patterns}"

@@ -215,7 +215,8 @@ passes when the rest is a valid subject (`fixup! feat: add x`, also nested `fixu
 commit with `commit_enhanced.sh "fixup! <subject of the target commit>"`, not with raw
 `git commit --fixup`, then fold it with `rebase_safe.sh --squash-last <N> --autosquash
 --non-interactive`. The pre-push hook refuses such a commit on the source, target or a protected
-branch, so squash it before it reaches one.
+branch, so squash it before it reaches one. An `amend!` commit also needs `--body` with the target's
+new message (subject first): autosquash replaces the whole message with it.
 
 **Freeform-message branches.** Branches matching `CGW_FREEFORM_MESSAGE_BRANCHES` in `.cgw.conf`
 (e.g. an `up/*` branch targeting another project's PR conventions) skip the conventional-format

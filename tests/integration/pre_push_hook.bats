@@ -367,3 +367,41 @@ CONF
   [[ "${output}" == *"autosquash commit"* ]]
   [[ "${output}" == *"--autosquash"* ]]
 }
+
+@test "pre-push blocks a fixup! commit that reaches main after a push to a feature branch" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feat/x main
+  echo "feature" > "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  echo "more" >> "${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "fixup! feat: add feature.txt"
+  git -C "${TEST_REPO_DIR}" push --quiet origin feat/x
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  git -C "${TEST_REPO_DIR}" merge --quiet --ff-only feat/x
+
+  run git -C "${TEST_REPO_DIR}" push origin main
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"autosquash commit"* ]]
+}
+
+# ── Older libraries than the hook (hooks are shared by all worktrees) ─────────
+
+@test "pre-push blocks when a library function it calls is missing" {
+  printf '\nunset -f cgw_filter_local_files\n' >>"${TEST_REPO_DIR}/scripts/git/_common.sh"
+  echo "feature" >"${TEST_REPO_DIR}/feature.txt"
+  git -C "${TEST_REPO_DIR}" add feature.txt
+  _bypass_commit "feat: add feature.txt"
+  run git -C "${TEST_REPO_DIR}" push origin development
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"does not match this hook: no cgw_filter_local_files"* ]]
+}
+
+@test "pre-push lists every library function it calls in _NEEDS" {
+  local hook="${CGW_PROJECT_ROOT}/hooks/pre-push" listed called
+  listed=$(sed -n '/^_NEEDS=(/,/)/p' "${hook}" | grep -o 'cgw_[a-z0-9_]*' | sort -u)
+  called=$(sed '/^_NEEDS=(/,/)/d' "${hook}" | grep -v '^[[:space:]]*#' |
+    grep -oE '(^|[^A-Za-z0-9_])cgw_[a-z0-9_]+' | grep -o 'cgw_.*' | sort -u)
+  [ -n "${listed}" ]
+  [ "${listed}" == "${called}" ]
+}

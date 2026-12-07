@@ -388,6 +388,10 @@ _cmd_amend_message() {
       fi
       ;;
   esac
+  if ! cgw_amend_message_ok "${new_msg}" "${CGW_MSG_MODE}"; then
+    err "An amend! message needs its target's new message under the subject: --autosquash replaces the target's message with it. Use fixup! to keep it."
+    exit 1
+  fi
 
   # Subject hard cap, as in commit_enhanced.sh: conventional messages only
   # (a freeform branch answers to the target project's style), and not a merge

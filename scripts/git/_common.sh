@@ -13,6 +13,7 @@
 #   err()                   - Print error message to STDERR
 #   get_timestamp()         - Sets $timestamp variable (yyyyMMdd_HHmmss)
 #   init_logging()          - Sets $logfile, $reportfile; creates the log dir (cgw_log_dir)
+#   cgw_is_log_path()       - 0 if a repo-relative path is CGW's own log output
 #   get_lint_exclusions()   - Sets RUFF_CHECK_EXCLUDE / RUFF_FORMAT_EXCLUDE from CGW config
 #   get_python_path()       - Sets PYTHON_BIN and PYTHON_EXT (cross-platform venv detection)
 #   log_message()           - Logs message to console and file
@@ -113,6 +114,19 @@ cgw_log_dir() {
   else
     printf '%s\n' "${PROJECT_ROOT:+${PROJECT_ROOT}/}${dir}"
   fi
+}
+
+# cgw_is_log_path <repo-relative path>
+#   Returns 0 if <path> is CGW's own log output: anything under logs/, or a .log
+#   file under a CGW_LOG_DIR that is inside the project. Pure predicate, no output.
+cgw_is_log_path() {
+  local path="$1" dir
+  [[ "${path}" == logs/* ]] && return 0
+  [[ -n "${CGW_LOG_DIR:-}" && -n "${PROJECT_ROOT:-}" ]] || return 1
+  dir="$(cgw_log_dir)"
+  [[ "${dir}" == "${PROJECT_ROOT}/"* ]] || return 1
+  dir="${dir#"${PROJECT_ROOT}/"}"
+  [[ "${path}" == "${dir#./}/"*.log ]]
 }
 
 init_logging() {
@@ -812,6 +826,20 @@ cgw_is_autosquash_subject() {
   local subject marker_re='^(fixup|squash|amend)! '
   subject="$(cgw_commit_subject "$1")"
   [[ "${subject}" =~ ${marker_re} ]]
+}
+
+# cgw_amend_message_ok <msg> <mode>
+#   --autosquash replaces the target's whole message with the text under the
+#   subject of an "amend! " commit, so with no text there the target is left with
+#   an empty message. Returns 1 for such a commit, or (mode "conventional") when
+#   that text does not start with a valid subject. 0 for every other message.
+#   Pure predicate, no output.
+cgw_amend_message_ok() {
+  [[ "$(cgw_commit_subject "$1")" == "amend! "* ]] || return 0
+  local replacement
+  replacement="$(printf '%s\n' "$1" | awk 'body { print; next } seen && NF { body = 1; print; next } NF { seen = 1 }')"
+  [[ -n "${replacement//[[:space:]]/}" ]] || return 1
+  [[ "$2" != "conventional" ]] || cgw_validate_commit_message "${replacement}"
 }
 
 # cgw_branch_matches_freeform_glob <branch>
