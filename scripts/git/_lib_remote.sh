@@ -60,8 +60,8 @@ _cgw_gnu_timeout_available() {
 #                               their prompts, and `timeout --foreground` keeps git
 #                               attached to the terminal so those prompts still work.
 cgw_net_git() {
-  local limit="${CGW_NET_TIMEOUT:-600}"
-  [[ "${limit}" =~ ^[0-9]+$ ]] || limit=600
+  local limit
+  limit=$(_cgw_net_limit)
   local -a wrap=()
   if ((limit > 0)) && _cgw_gnu_timeout_available; then
     wrap=(timeout)
@@ -85,6 +85,15 @@ cgw_net_git() {
   return "${rc}"
 }
 
+# _cgw_net_limit -- the limit cgw_net_git applies: CGW_NET_TIMEOUT when it is a
+# whole number of seconds, else the default 600. One place, so the timeout
+# messages always name the limit that was used.
+_cgw_net_limit() {
+  local limit="${CGW_NET_TIMEOUT:-600}"
+  [[ "${limit}" =~ ^[0-9]+$ ]] || limit=600
+  printf '%s\n' "${limit}"
+}
+
 # _cgw_net_timeout_err <git subcommand> <seconds>
 _cgw_net_timeout_err() {
   err "git ${1} timed out after ${2}s (remote unreachable or hung). Raise the limit, or set 0 to disable it: CGW_NET_TIMEOUT=<seconds>"
@@ -98,7 +107,7 @@ cgw_remote_reachable() {
   local rc=0
   # Output is discarded here, so cgw_net_git's timeout error is re-issued below.
   cgw_net_git ls-remote "${1}" >/dev/null 2>&1 || rc=$?
-  if ((rc == 124)); then _cgw_net_timeout_err ls-remote "${CGW_NET_TIMEOUT:-600}"; fi
+  if ((rc == 124)); then _cgw_net_timeout_err ls-remote "$(_cgw_net_limit)"; fi
   return "${rc}"
 }
 
@@ -118,7 +127,7 @@ cgw_remote_reachable() {
 cgw_remote_branch_exists() {
   local rc=0
   cgw_net_git ls-remote --exit-code "${1}" "refs/heads/${2}" >/dev/null 2>&1 || rc=$?
-  if ((rc == 124)); then _cgw_net_timeout_err ls-remote "${CGW_NET_TIMEOUT:-600}"; fi
+  if ((rc == 124)); then _cgw_net_timeout_err ls-remote "$(_cgw_net_limit)"; fi
   return "${rc}"
 }
 

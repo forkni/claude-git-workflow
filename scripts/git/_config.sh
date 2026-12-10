@@ -580,7 +580,7 @@ CGW_PROTECTED_BRANCHES="${CGW_PROTECTED_BRANCHES:-${CGW_TARGET_BRANCH}}"
 # --- Network timeout ---
 # CGW_NET_TIMEOUT: seconds a network git call (fetch, push, pull, ls-remote, remote prune)
 # may run before cgw_net_git (_common.sh) kills it and returns 124 (default 600; 0 = no limit).
-# A push's time includes the remote's pre-push hook, which can run a whole test suite.
+# A push's time includes the local pre-push hook, which can run a whole test suite.
 
 # --- Non-interactive & agent execution discipline ---
 # When CGW_NON_INTERACTIVE=1 is set, ensure git commands never prompt on stdin,
