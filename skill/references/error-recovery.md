@@ -99,7 +99,7 @@ git push origin <branch>
 ## Remote Hung or Unreachable (exit 124)
 
 Network git calls (fetch, push, pull, `ls-remote`, remote prune, tag push) run under GNU `timeout`
-for `CGW_NET_TIMEOUT` seconds (default `120`). A hang ends with exit `124` and this message:
+for `CGW_NET_TIMEOUT` seconds (default `600`). A hang ends with exit `124` and this message:
 
 ```text
 [ERROR] git <op> timed out after <N>s (remote unreachable or hung). Raise the limit, or set 0 to disable it: CGW_NET_TIMEOUT=<seconds>
@@ -110,8 +110,9 @@ changed on the remote side by the call that timed out.
 
 1. **Check the remote**: `git ls-remote --heads origin` by hand, or open the host's status page. A VPN,
    proxy or captive portal is the usual cause.
-2. **Slow but working** (large push, slow link): retry with a higher limit, for example
-   `CGW_NET_TIMEOUT=600 ./scripts/git/push_validated.sh`, or set `CGW_NET_TIMEOUT` in `.cgw.conf`.
+2. **Slow but working** (large push, slow link, or a pre-push hook that runs a long test suite:
+   push time includes the hook): retry with a higher limit, for example
+   `CGW_NET_TIMEOUT=1200 ./scripts/git/push_validated.sh`, or set `CGW_NET_TIMEOUT` in `.cgw.conf`.
 3. **No limit wanted**: `CGW_NET_TIMEOUT=0` runs plain git.
 4. **Do not loop**: retrying the same call against an unreachable remote only repeats the wait. Fix
    the connection first, then run the script once.

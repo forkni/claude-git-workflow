@@ -795,7 +795,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` â€
 | `CGW_STAGED_CHECKS=<entries>` | Path-scoped commit gates for `commit_enhanced.sh`, one `<glob> [<glob>...] :: <command>` per line; a command runs from the project root when a staged file matches (paths in `$CGW_CHECK_FILES`), and a failure blocks the commit. `--skip-lint` skips them |
 | `CGW_STRICT_UNTRACKED=1` | `commit_enhanced.sh` refuses (exit `1`) when untracked files would be left out; same as `--strict-untracked` |
 | `CGW_UNTRACKED_CHECK=0` | Skip the untracked-file notice and the strict refusal (default: `1`); same as `--no-untracked-check`, and wins over strict |
-| `CGW_NET_TIMEOUT=<seconds>` | Limit for network git calls (fetch, push, pull, `ls-remote`, prune, tag push) via `cgw_net_git`; default `120`, `0` = no limit. Exit `124` = timed out, see [error-recovery.md](error-recovery.md#remote-hung-or-unreachable-exit-124). Needs GNU `timeout`, else plain git |
+| `CGW_NET_TIMEOUT=<seconds>` | Limit for network git calls (fetch, push, pull, `ls-remote`, prune, tag push) via `cgw_net_git`; default `600`, `0` = no limit. Exit `124` = timed out, see [error-recovery.md](error-recovery.md#remote-hung-or-unreachable-exit-124). Needs GNU `timeout`, else plain git |
 | `CGW_LOCK_RETRY_ATTEMPTS=<n>` | Retries when a git command hits an in-flight `index.lock` race or transient collision (default: `3`) |
 | `CGW_LOCK_RETRY_DELAY=<seconds>` | Base delay between lock retries, with backoff (default: `1`) |
 | `CGW_PR_CHECKS_POLL_SECONDS=<seconds>` | `merge_pr.sh --wait-checks`: seconds between polls while waiting for the PR head or its checks (default: `5`) |
