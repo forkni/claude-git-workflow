@@ -181,6 +181,11 @@ EOF
 #                         (owner/name of the PR's head repo; default forkni/claude-git-workflow)
 #   - `gh pr list ...`  → prints MOCK_GH_PR_LIST_STACKED (printf '%b': post-jq PR numbers,
 #                         `\n`-separated; default none); exits $MOCK_GH_PR_LIST_EXIT (default 0)
+#   - `gh pr list --head B --state all --repo R` (push_validated.sh) → prints MOCK_GH_PR_LIST_HEAD_<R, non-alphanumerics as _>,
+#     else MOCK_GH_PR_LIST_HEAD (printf '%b': post-jq TSV rows `number state mergedAt closedAt
+#     createdAt baseRefName url`, `-` for an absent time); exits $MOCK_GH_PR_LIST_HEAD_EXIT (default 0). With
+#     MOCK_GH_PR_LIST_HEAD_JSON (gh's raw JSON array) it runs the caller's --jq through jq
+#     instead (needs jq: _require_jq)
 #   - All calls are logged to $MOCK_BIN_DIR/gh.log
 install_mock_gh() {
   local auth_exit="${MOCK_GH_AUTH_EXIT:-0}"
@@ -287,6 +292,22 @@ fi
 if [[ "\$1" == "pr" && "\$2" == "merge" ]]; then
   : >"${MOCK_BIN_DIR}/merged.\$3"
   exit \${MOCK_GH_MERGE_EXIT:-0}
+fi
+if [[ "\$1" == "pr" && "\$2" == "list" && " \$* " == *" --head "* && " \$* " == *" --state all "* ]]; then
+  repo=""; jq_expr=""
+  while [[ \$# -gt 0 ]]; do
+    [[ "\$1" == "--repo" ]] && repo="\$2"
+    [[ "\$1" == "--jq" ]] && jq_expr="\$2"
+    shift
+  done
+  if [[ -n "\${MOCK_GH_PR_LIST_HEAD_JSON:-}" ]]; then
+    printf '%s' "\$MOCK_GH_PR_LIST_HEAD_JSON" | jq -r "\$jq_expr"
+    exit \$?
+  fi
+  v_repo="MOCK_GH_PR_LIST_HEAD_\${repo//[^A-Za-z0-9]/_}"
+  out="\${!v_repo:-\${MOCK_GH_PR_LIST_HEAD:-}}"
+  [[ -n "\$out" ]] && printf '%b\n' "\$out"
+  exit \${MOCK_GH_PR_LIST_HEAD_EXIT:-0}
 fi
 if [[ "\$1" == "pr" && "\$2" == "list" ]]; then
   [[ -n "\${MOCK_GH_PR_LIST_STACKED:-}" ]] && printf '%b\n' "\$MOCK_GH_PR_LIST_STACKED"

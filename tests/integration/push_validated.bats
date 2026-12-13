@@ -544,3 +544,188 @@ _dirty_worktree_over_clean_commit() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Lint check failed"* ]]
 }
+
+# ── merged/closed-PR check ────────────────────────────────────────────────────
+#
+# On 2026-12-13 a review fix was pushed to a PR's branch 20 minutes after that PR
+# was merged: the commit was in no merge. push_validated.sh now looks the branch's
+# PRs up with gh and refuses when the newest is MERGED or CLOSED and none is open.
+
+# _github_origin — origin gets a github.com URL (gh needs an owner/repo), rewritten
+# to the local bare remote; then a feature branch with one unpushed commit.
+_github_origin() {
+  local fake_url="https://github.com/forkni/claude-git-workflow.git"
+  git -C "${TEST_REPO_DIR}" config remote.origin.url "${fake_url}"
+  git -C "${TEST_REPO_DIR}" config "url.${TEST_REMOTE_DIR}.insteadOf" "${fake_url}"
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feature/fix
+  echo "fix" >"${TEST_REPO_DIR}/fix.txt"
+  git -C "${TEST_REPO_DIR}" add fix.txt
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "fix: review fix"
+}
+
+_MERGED_267='267\tMERGED\t2026-12-13T13:06:00Z\t2026-12-13T13:06:00Z\t2026-12-13T10:00:00Z\tmain\thttps://github.com/forkni/claude-git-workflow/pull/267'
+
+_remote_has_feature() {
+  git -C "${TEST_REPO_DIR}" ls-remote --exit-code "${TEST_REMOTE_DIR}" refs/heads/feature/fix >/dev/null 2>&1
+}
+
+@test "closed-PR check: a merged PR and none open refuses the push" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}"
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"PR 267 was merged at 2026-12-13T13:06:00Z: push to a new branch from main and open a new PR (--allow-closed-pr pushes anyway)"* ]]
+  grep -q -- "pr list --repo forkni/claude-git-workflow --head feature/fix --state all" "${MOCK_BIN_DIR}/gh.log"
+  run ! _remote_has_feature
+}
+
+@test "closed-PR check: a PR closed without a merge refuses the push" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD='88\tCLOSED\t-\t2026-12-12T09:00:00Z\t2026-12-12T08:00:00Z\tdevelopment\thttps://github.com/forkni/claude-git-workflow/pull/88'
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"PR 88 was closed without a merge at 2026-12-12T09:00:00Z: push to a new branch from development"* ]]
+  run ! _remote_has_feature
+}
+
+@test "closed-PR check: the newest PR (by creation time) is the one reported" {
+  install_mock_gh
+  _github_origin
+  # gh on Windows can end rows with CR: stripped before parsing.
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}\r\n200\tCLOSED\t-\t2026-12-01T00:00:00Z\t2026-11-30T00:00:00Z\tmain\thttps://github.com/forkni/claude-git-workflow/pull/200\r"
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"PR 267 was merged"* ]]
+}
+
+@test "closed-PR check: an open PR next to merged ones lets the push through" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}\n300\tOPEN\t-\t-\t2026-12-13T14:00:00Z\tmain\thttps://github.com/forkni/claude-git-workflow/pull/300"
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PR 300 is open"* ]]
+  _remote_has_feature
+}
+
+@test "closed-PR check: a branch with no PR yet is pushed" {
+  install_mock_gh
+  _github_origin
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"No PR for feature/fix yet"* ]]
+  _remote_has_feature
+}
+
+@test "closed-PR check: a failing gh lookup warns once and pushes" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}"
+  export MOCK_GH_PR_LIST_HEAD_EXIT=1
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -c "PR lookup failed" <<<"${output}")" -eq 1 ]
+  _remote_has_feature
+}
+
+@test "closed-PR check: --allow-closed-pr skips the lookup and pushes" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}"
+  run _run_push "--skip-lint --allow-closed-pr"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Skipped: --allow-closed-pr"* ]]
+  run ! grep -q "pr list" "${MOCK_BIN_DIR}/gh.log"
+  _remote_has_feature
+}
+
+@test "closed-PR check: --dry-run reports the refusal, runs the other checks and exits 1" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}"
+  run _run_push "--skip-lint --dry-run"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"[DRY RUN] A push would stop here: PR 267 was merged"* ]]
+  [[ "${output}" == *"Commits to be pushed"* ]]
+  [[ "${output}" == *"A push would stop at the PR state check"* ]]
+  run ! _remote_has_feature
+}
+
+@test "closed-PR check: --dry-run with an open PR exits 0" {
+  install_mock_gh
+  _github_origin
+  export MOCK_GH_PR_LIST_HEAD='300\tOPEN\t-\t-\t2026-12-13T14:00:00Z\tmain\thttps://github.com/forkni/claude-git-workflow/pull/300'
+  run _run_push "--skip-lint --dry-run"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PR 300 is open"* ]]
+}
+
+@test "closed-PR check: a long-lived branch (CGW_SOURCE_BRANCH) is not looked up" {
+  install_mock_gh
+  _github_origin
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  export CGW_SOURCE_BRANCH=development
+  export MOCK_GH_PR_LIST_HEAD="${_MERGED_267}"
+  run _run_push "--skip-lint --dry-run"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Skipped: development is a long-lived branch"* ]]
+  run ! grep -q "pr list" "${MOCK_BIN_DIR}/gh.log"
+}
+
+@test "closed-PR check: a non-github.com remote is not looked up" {
+  install_mock_gh
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feature/local
+  run _run_push "--skip-lint --dry-run"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Skipped: origin is not a github.com remote"* ]]
+  run ! grep -q "pr list" "${MOCK_BIN_DIR}/gh.log"
+}
+
+@test "closed-PR check: a fork push (CGW_REMOTE=fork) finds the merged PR in the upstream repo" {
+  install_mock_gh
+  _github_origin
+  # origin is the upstream repo; the branch is pushed to the fork.
+  local up_url="https://github.com/upstream-owner/claude-git-workflow.git"
+  local fork_url="https://github.com/forkni/claude-git-workflow.git"
+  git -C "${TEST_REPO_DIR}" config --unset-all "url.${TEST_REMOTE_DIR}.insteadOf"
+  git -C "${TEST_REPO_DIR}" config remote.origin.url "${up_url}"
+  git -C "${TEST_REPO_DIR}" config "url.${TEST_REMOTE_DIR}.insteadOf" "${up_url}"
+  local fork_dir="${TEST_TMPDIR}/fork.git"
+  create_bare_remote "${fork_dir}"
+  git -C "${TEST_REPO_DIR}" remote add fork "${fork_url}"
+  git -C "${TEST_REPO_DIR}" config "url.${fork_dir}.insteadOf" "${fork_url}"
+  export CGW_REMOTE=fork
+  export MOCK_GH_PR_LIST_HEAD_upstream_owner_claude_git_workflow="${_MERGED_267}"
+  run _run_push "--skip-lint"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"PR 267 was merged"* ]]
+  grep -q -- "--repo forkni/claude-git-workflow --head feature/fix" "${MOCK_BIN_DIR}/gh.log"
+  grep -q -- "--repo upstream-owner/claude-git-workflow --head feature/fix" "${MOCK_BIN_DIR}/gh.log"
+  run ! git -C "${TEST_REPO_DIR}" ls-remote --exit-code "${fork_dir}" refs/heads/feature/fix
+}
+
+@test "closed-PR check: the jq filter keeps only PRs whose head is this repo's branch" {
+  _require_jq
+  install_mock_gh
+  _github_origin
+  # A same-named branch of another fork has a merged PR; this repo's own PR is open.
+  # gh's raw JSON goes through the script's real --jq expression.
+  export MOCK_GH_PR_LIST_HEAD_JSON='[
+    {"number":267,"state":"MERGED","mergedAt":"2026-12-13T13:06:00Z","closedAt":"2026-12-13T13:06:00Z","createdAt":"2026-12-13T10:00:00Z","baseRefName":"main","url":"u267","headRepository":{"name":"claude-git-workflow"},"headRepositoryOwner":{"login":"someone-else"}},
+    {"number":250,"state":"OPEN","mergedAt":null,"closedAt":null,"createdAt":"2026-12-12T10:00:00Z","baseRefName":"main","url":"u250","headRepository":{"name":"Claude-Git-Workflow"},"headRepositoryOwner":{"login":"Forkni"}},
+    {"number":240,"state":"MERGED","mergedAt":"2026-12-11T00:00:00Z","closedAt":"2026-12-11T00:00:00Z","createdAt":"2026-12-10T00:00:00Z","baseRefName":"main","url":"u240","headRepository":null,"headRepositoryOwner":null}
+  ]'
+  run _run_push "--skip-lint --dry-run"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"PR 250 is open: u250"* ]]
+  # Without the open PR, the other fork's newer merged PR is still not the one reported.
+  export MOCK_GH_PR_LIST_HEAD_JSON='[
+    {"number":267,"state":"MERGED","mergedAt":"2026-12-13T13:06:00Z","closedAt":"2026-12-13T13:06:00Z","createdAt":"2026-12-13T10:00:00Z","baseRefName":"main","url":"u267","headRepository":{"name":"claude-git-workflow"},"headRepositoryOwner":{"login":"someone-else"}},
+    {"number":250,"state":"MERGED","mergedAt":"2026-12-12T11:00:00Z","closedAt":"2026-12-12T11:00:00Z","createdAt":"2026-12-12T10:00:00Z","baseRefName":"main","url":"u250","headRepository":{"name":"claude-git-workflow"},"headRepositoryOwner":{"login":"forkni"}}
+  ]'
+  run _run_push "--skip-lint --dry-run"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"PR 250 was merged at 2026-12-12T11:00:00Z"* ]]
+}
