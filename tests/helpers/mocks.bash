@@ -183,7 +183,7 @@ EOF
 #                         `\n`-separated; default none); exits $MOCK_GH_PR_LIST_EXIT (default 0)
 #   - `gh pr list --head B --state all --repo R` (push_validated.sh) → prints MOCK_GH_PR_LIST_HEAD_<R, non-alphanumerics as _>,
 #     else MOCK_GH_PR_LIST_HEAD (printf '%b': post-jq TSV rows `number state mergedAt closedAt
-#     createdAt baseRefName url`, `-` for an absent time); exits $MOCK_GH_PR_LIST_HEAD_EXIT (default 0). With
+#     createdAt baseRefName url`, `-` for an absent time); exits MOCK_GH_PR_LIST_HEAD_EXIT_<R>, else $MOCK_GH_PR_LIST_HEAD_EXIT (default 0). With
 #     MOCK_GH_PR_LIST_HEAD_JSON (gh's raw JSON array) it runs the caller's --jq through jq
 #     instead (needs jq: _require_jq)
 #   - All calls are logged to $MOCK_BIN_DIR/gh.log
@@ -307,7 +307,8 @@ if [[ "\$1" == "pr" && "\$2" == "list" && " \$* " == *" --head "* && " \$* " == 
   v_repo="MOCK_GH_PR_LIST_HEAD_\${repo//[^A-Za-z0-9]/_}"
   out="\${!v_repo:-\${MOCK_GH_PR_LIST_HEAD:-}}"
   [[ -n "\$out" ]] && printf '%b\n' "\$out"
-  exit \${MOCK_GH_PR_LIST_HEAD_EXIT:-0}
+  v_exit="MOCK_GH_PR_LIST_HEAD_EXIT_\${repo//[^A-Za-z0-9]/_}"
+  exit \${!v_exit:-\${MOCK_GH_PR_LIST_HEAD_EXIT:-0}}
 fi
 if [[ "\$1" == "pr" && "\$2" == "list" ]]; then
   [[ -n "\${MOCK_GH_PR_LIST_STACKED:-}" ]] && printf '%b\n' "\$MOCK_GH_PR_LIST_STACKED"

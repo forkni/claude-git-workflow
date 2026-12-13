@@ -121,7 +121,7 @@ _closed_pr_check() {
     wrap=(timeout "${limit}s")
   fi
 
-  local repo rows="" out rc failed=""
+  local repo rows="" out rc failed="" number state url
   while IFS= read -r repo; do
     [[ -z "${repo}" ]] && continue
     rc=0
@@ -132,7 +132,16 @@ _closed_pr_check() {
       failed+="${failed:+, }${repo} (gh exit ${rc})"
       continue
     fi
-    rows+="${out//$'\r'/}"$'\n'
+    out="${out//$'\r'/}"
+    # An open PR decides it: push, whatever the other repos return. Stop here, so a
+    # later lookup that fails (an upstream behind SSO, say) does not print a warning.
+    while IFS=$'\t' read -r number state _ _ _ _ url; do
+      if [[ "${state}" == "OPEN" ]]; then
+        echo "[OK] PR ${number} is open: ${url}" | tee -a "$logfile"
+        return 0
+      fi
+    done <<<"${out}"
+    rows+="${out}"$'\n'
   done <<<"$(_pr_repos)"
 
   if [[ -n "${failed}" ]]; then
@@ -140,14 +149,11 @@ _closed_pr_check() {
     return 0
   fi
 
-  local number state merged_at closed_at created_at base url
+  # No row here is OPEN: the loop above returned on one.
+  local merged_at closed_at created_at base
   local newest_created="" newest_number="" newest_state="" newest_at="" newest_base="" newest_url=""
   while IFS=$'\t' read -r number state merged_at closed_at created_at base url; do
     [[ -z "${number}" ]] && continue
-    if [[ "${state}" == "OPEN" ]]; then
-      echo "[OK] PR ${number} is open: ${url}" | tee -a "$logfile"
-      return 0
-    fi
     # ISO 8601 UTC timestamps sort as strings.
     if [[ -z "${newest_created}" || "${created_at}" > "${newest_created}" ]]; then
       newest_created="${created_at}"
