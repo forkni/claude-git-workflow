@@ -89,6 +89,9 @@ Set `CGW_MERGE_MODE="pr"` in `.cgw.conf` to use the PR workflow instead (see Cre
 ./scripts/git/push_validated.sh --pushed-only         # gate only the committed branch (ignores uncommitted work)
 ./scripts/git/push_validated.sh --skip-lint           # skip lint check entirely
 ./scripts/git/push_validated.sh --no-venv --skip-lint # both
+# "PR <n> was merged at ..." (exit 1): that PR is done, and a push to its branch reaches no
+# merge. Make a new branch from the base the message names, cherry-pick the commits there,
+# push it and open a new PR. --allow-closed-pr pushes anyway: only on the user's say-so.
 # One call is enough on its own -- no pre-check needed, regardless of urgency or stakes in
 # the request; an explicit --force-with-lease=<ref>:<sha> (resolved from a freshly-fetched
 # tracking ref, not the bare form) + the protected-branch guard already cover what an extra

@@ -133,7 +133,7 @@ CGW provides 35 user-facing scripts and 6 internal core modules in `scripts/git/
 | `rollback_merge.sh` | Emergency rollback to pre-merge backup tag (`--revert` for safe history-preserving rollback) |
 | `cherry_pick_commits.sh` | Cherry-pick with source branch validation, dev-only file warnings, and backup tag (`--only <pathspec>` for partial picks) |
 | `merge_docs.sh` | Documentation-only merge from source branch to target branch |
-| `push_validated.sh` | Push with remote reachability check, blocking typecheck validation (`--pushed-only` checks the committed branch, ignoring uncommitted work), force-push lease guards, and CI verification gate trigger |
+| `push_validated.sh` | Push with remote reachability check, blocking typecheck validation (`--pushed-only` checks the committed branch, ignoring uncommitted work), force-push lease guards, a refusal when the branch's PR is already merged or closed (`--allow-closed-pr` overrides), and CI verification gate trigger |
 | `sync_branches.sh` | Sync local branches via fetch + rebase (protected branches use `--ff-only` and refuse when diverged); auto-protects diverged `skip-worktree` local files across pulls |
 | `validate_branches.sh` | Check repository and branch state before critical operations (uncommitted changes, ahead/behind counts, tracking refs) |
 | `branch_diff.sh` | Show diff against the target branch (`--files`, `--stat`, `--no-ws`, `--base`) |

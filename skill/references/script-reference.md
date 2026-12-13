@@ -597,7 +597,7 @@ token at a real terminal.
 **`push_validated.sh`** — Validated push to remote
 
 ```bash
-./scripts/git/push_validated.sh [--non-interactive] [--dry-run] [--skip-lint] [--skip-typecheck] [--pushed-only] [--worktree] [--force] [--branch <name>]
+./scripts/git/push_validated.sh [--non-interactive] [--dry-run] [--skip-lint] [--skip-typecheck] [--pushed-only] [--worktree] [--force] [--branch <name>] [--allow-closed-pr]
 ```
 
 | Flag | Purpose |
@@ -612,8 +612,16 @@ token at a real terminal.
 | `--no-venv` | Forward to `check_lint.sh`: use system lint tool (no .venv) |
 | `--force` | Allow force-push (explicit `--force-with-lease=<ref>:<sha>`, or an empty lease `<ref>:` when the branch doesn't exist on the remote yet; blocks for protected branches) |
 | `--branch <name>` | Override push target branch |
+| `--allow-closed-pr` | Skip the merged/closed-PR check and push to a branch whose newest PR is merged or closed |
 
 Safety checks: verifies remote reachability, warns if behind remote, blocks unguarded force-push to protected branches.
+Refuses (exit `1`) a branch whose PRs are all merged or closed: `gh pr list --head <branch> --state all` in the
+`CGW_REMOTE` repo and in the `origin` and `upstream` repos (a fork's PR lives upstream), kept to PRs whose head is
+the `CGW_REMOTE` repo. When the newest is MERGED or CLOSED and none is OPEN, it prints
+`PR <n> was merged at <time>: push to a new branch from <base> and open a new PR (--allow-closed-pr pushes anyway)`.
+An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, default, protected) and a
+non-github.com remote. gh missing or failing prints one warning and pushes. `--dry-run` reports the refusal, runs
+the other checks, and exits `1`.
 Adds `--set-upstream` only when the branch has no upstream yet; an existing upstream is never changed (a notice
 is printed if it tracks a differently named remote branch).
 
