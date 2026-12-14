@@ -89,6 +89,9 @@ Set `CGW_MERGE_MODE="pr"` in `.cgw.conf` to use the PR workflow instead (see Cre
 ./scripts/git/push_validated.sh --pushed-only         # gate only the committed branch (ignores uncommitted work)
 ./scripts/git/push_validated.sh --skip-lint           # skip lint check entirely
 ./scripts/git/push_validated.sh --no-venv --skip-lint # both
+# "PR <n> was merged at ..." (exit 1): that PR is done, and a push to its branch reaches no
+# merge. Make a new branch from the base the message names, cherry-pick the commits there,
+# push it and open a new PR. --allow-closed-pr pushes anyway: only on the user's say-so.
 # One call is enough on its own -- no pre-check needed, regardless of urgency or stakes in
 # the request; an explicit --force-with-lease=<ref>:<sha> (resolved from a freshly-fetched
 # tracking ref, not the bare form) + the protected-branch guard already cover what an extra
@@ -309,6 +312,14 @@ every upstream hunk, keep local. Blob hashes and memory of which side is newer d
 # commit through the wrapper; its subject is "fixup! " + the target's subject:
 ./scripts/git/commit_enhanced.sh "fixup! feat: add the parser"
 ./scripts/git/rebase_safe.sh --squash-last 5 --autosquash
+
+# Change only a commit's message (no file changes), e.g. after a squash: an
+# amend! commit with nothing staged is made empty, and --autosquash replaces
+# the target's whole message with the body (subject first). --staged-only
+# keeps unstaged edits out of it. Never a raw `git commit --amend`:
+./scripts/git/commit_enhanced.sh --staged-only "amend! feat: add the parser" \
+  --body "feat: add the config parser" --body "Detail paragraph."
+./scripts/git/rebase_safe.sh --squash-last 5 --autosquash --non-interactive
 
 # Abort in-progress rebase:
 ./scripts/git/rebase_safe.sh --abort

@@ -160,16 +160,16 @@ EOF
   [[ "${output}" != *"timed out"* ]]
 }
 
-@test "cgw_net_git: default limit is 120s and a non-numeric value falls back to it" {
+@test "cgw_net_git: default limit is 600s and a non-numeric value falls back to it" {
   _install_gnu_timeout_stub
   _install_echo_git
   run cgw_net_git fetch origin
   [ "${status}" -eq 0 ]
-  grep -q -- "120s" "${TIMEOUT_LOG}"
+  grep -q -- "600s" "${TIMEOUT_LOG}"
   : >"${TIMEOUT_LOG}"
   export CGW_NET_TIMEOUT=soon
   run cgw_net_git fetch origin
-  grep -q -- "120s" "${TIMEOUT_LOG}"
+  grep -q -- "600s" "${TIMEOUT_LOG}"
   : >"${TIMEOUT_LOG}"
   export CGW_NET_TIMEOUT=45
   run cgw_net_git fetch origin
@@ -279,6 +279,20 @@ EOF
   run cgw_remote_branch_exists origin main
   [ "${status}" -eq 124 ]
   [[ "${output}" == *"CGW_NET_TIMEOUT"* ]]
+}
+
+@test "cgw_remote_reachable/branch_exists: the message names the limit used, not a bad setting" {
+  _install_gnu_timeout_stub
+  printf '#!/usr/bin/env bash\nexit 124\n' >"${MOCK_BIN_DIR}/git"
+  chmod +x "${MOCK_BIN_DIR}/git"
+  export CGW_NET_TIMEOUT=10m
+  run cgw_remote_reachable origin
+  [ "${status}" -eq 124 ]
+  [[ "${output}" == *"git ls-remote timed out after 600s"* ]]
+  [[ "${output}" != *"10ms"* ]]
+  run cgw_remote_branch_exists origin main
+  [ "${status}" -eq 124 ]
+  [[ "${output}" == *"git ls-remote timed out after 600s"* ]]
 }
 
 @test "cgw_remote_reachable: a reachable remote still returns 0 and prints nothing" {

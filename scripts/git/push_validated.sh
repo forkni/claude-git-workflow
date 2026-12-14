@@ -20,12 +20,16 @@
 #                       working tree; lint scoped to pushed files, typecheck whole-snapshot
 #   --worktree          Check the working tree (default; overrides CGW_PUSH_LINT_SCOPE)
 #   --no-venv           Forward to check_lint.sh: use system lint tool (no .venv)
-#   --force             Allow force-push (explicit --force-with-lease=<ref>:<sha>, or an
-#                       empty lease <ref>: if the branch doesn't exist on the remote yet)
+#   --force             Allow a force-push. The script sets the lease itself: it pushes with
+#                       --force-with-lease=<ref>:<sha>, <sha> being the remote head it just
+#                       fetched (an empty lease <ref>: when the branch is not on the remote
+#                       yet). It takes no --force-with-lease flag of its own.
 #   --branch <name>     Override push target branch (default: current branch)
+#   --allow-closed-pr   Skip the merged/closed-PR check (push to a branch whose PR is done)
 #   -h, --help          Show help
 # Returns:
-#   0 on successful push, 1 on failure or safety abort
+#   0 on successful push, 1 on failure or safety abort (also: the branch's newest PR is
+#   merged or closed and none is open; --dry-run exits 1 when a push would stop there)
 
 set -uo pipefail
 
@@ -36,7 +40,8 @@ source "${SCRIPT_DIR}/_common.sh"
 # A half-applied update can pair this script with older libraries. A missing function exits
 # 127, and a check that calls it reads that as a plain "no". Refuse instead.
 _NEEDS=(cgw_branch_is_protected cgw_confirm cgw_net_git cgw_remote_branch_exists
-  cgw_remote_reachable cgw_rev_count cgw_set_non_interactive)
+  cgw_remote_owner_repo cgw_remote_reachable cgw_rev_count cgw_set_non_interactive)
+# _NEEDS optional: _cgw_gnu_timeout_available (without it the PR lookup has no time limit).
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
   echo "[ERROR] ${SCRIPT_DIR} libraries do not match push_validated.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
@@ -57,6 +62,126 @@ _hint_pushed_only() {
   echo "  To check only what is being pushed: --pushed-only (or CGW_PUSH_LINT_SCOPE=pushed)" | tee -a "$logfile"
 }
 
+# _pr_repos
+#   Echoes, one per line, the github.com owner/repo of each repo that can hold a PR for a
+#   branch pushed to CGW_REMOTE: CGW_REMOTE's own repo first, then those of the `origin`
+#   and `upstream` remotes (a fork's PR lives in its upstream repo). Duplicates and
+#   non-github.com remotes are left out.
+_pr_repos() {
+  local remote repo seen=" " repos=""
+  for remote in "${CGW_REMOTE}" origin upstream; do
+    git remote get-url "${remote}" >/dev/null 2>&1 || continue
+    repo=$(cgw_remote_owner_repo "${remote}") || continue
+    # GitHub owner and repo names are case-insensitive.
+    [[ "${seen}" == *" ${repo,,} "* ]] && continue
+    seen+="${repo,,} "
+    repos+="${repo}"$'\n'
+  done
+  printf '%s' "${repos}"
+}
+
+# _closed_pr_check <branch> <dry_run>
+#   Looks up the PRs whose head is <branch> on CGW_REMOTE's repo. Returns 1 (after
+#   printing why) when there is no OPEN one and the newest is MERGED or CLOSED: a push
+#   then adds commits that no PR will merge. Returns 0 otherwise, also when the lookup
+#   cannot run or fails (one warning; a lookup failure never blocks a push). With
+#   <dry_run> 1 the refusal is worded as what a real push would do.
+_closed_pr_check() {
+  local branch="$1" dry_run="${2:-0}"
+
+  # Long-lived branches (source, target, default, protected) see many merged PRs and are
+  # pushed to again after each one.
+  if cgw_branch_is_protected "${branch}" --policy cleanup; then
+    echo "[i] Skipped: ${branch} is a long-lived branch" | tee -a "$logfile"
+    return 0
+  fi
+  local head_repo
+  if ! head_repo=$(cgw_remote_owner_repo "${CGW_REMOTE}"); then
+    echo "[i] Skipped: ${CGW_REMOTE} is not a github.com remote" | tee -a "$logfile"
+    return 0
+  fi
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "[!] WARNING: gh CLI not found -- cannot check whether ${branch} has a merged or closed PR; pushing without this check" | tee -a "$logfile"
+    return 0
+  fi
+
+  # Only PRs whose head is this branch of CGW_REMOTE's repo: `gh pr list --head` matches
+  # the branch name alone, so a same-named branch of another fork would also match.
+  local owner_lc="${head_repo%%/*}" name_lc="${head_repo#*/}"
+  owner_lc="${owner_lc,,}"
+  name_lc="${name_lc,,}"
+  local jq_expr=".[] | select(((.headRepositoryOwner.login // \"\") | ascii_downcase) == \"${owner_lc}\""
+  jq_expr+=" and ((.headRepository.name // \"\") | ascii_downcase) == \"${name_lc}\")"
+  # "-" for an absent time: `read` with a tab IFS merges empty fields.
+  jq_expr+=" | [.number, .state, (.mergedAt // \"-\"), (.closedAt // \"-\"), .createdAt, .baseRefName, .url] | @tsv"
+
+  # Same time limit as the network git calls (cgw_net_git), when a coreutils timeout exists.
+  local limit="${CGW_NET_TIMEOUT:-600}"
+  [[ "${limit}" =~ ^[0-9]+$ ]] || limit=600
+  local -a wrap=()
+  if ((limit > 0)) && declare -F _cgw_gnu_timeout_available >/dev/null && _cgw_gnu_timeout_available; then
+    wrap=(timeout "${limit}s")
+  fi
+
+  local repo rows="" out rc failed="" number state url
+  while IFS= read -r repo; do
+    [[ -z "${repo}" ]] && continue
+    rc=0
+    out=$(${wrap[@]+"${wrap[@]}"} gh pr list --repo "${repo}" --head "${branch}" --state all \
+      --limit 50 --json number,state,mergedAt,closedAt,createdAt,baseRefName,url,headRepository,headRepositoryOwner \
+      --jq "${jq_expr}" 2>>"$logfile") || rc=$?
+    if [[ ${rc} -ne 0 ]]; then
+      failed+="${failed:+, }${repo} (gh exit ${rc})"
+      continue
+    fi
+    out="${out//$'\r'/}"
+    # An open PR decides it: push, whatever the other repos return. Stop here, so a
+    # later lookup that fails (an upstream behind SSO, say) does not print a warning.
+    while IFS=$'\t' read -r number state _ _ _ _ url; do
+      if [[ "${state}" == "OPEN" ]]; then
+        echo "[OK] PR ${number} is open: ${url}" | tee -a "$logfile"
+        return 0
+      fi
+    done <<<"${out}"
+    rows+="${out}"$'\n'
+  done <<<"$(_pr_repos)"
+
+  if [[ -n "${failed}" ]]; then
+    echo "[!] WARNING: PR lookup failed for ${failed} -- pushing without the merged/closed-PR check (gh output: ${logfile})" | tee -a "$logfile"
+    return 0
+  fi
+
+  # No row here is OPEN: the loop above returned on one.
+  local merged_at closed_at created_at base
+  local newest_created="" newest_number="" newest_state="" newest_at="" newest_base="" newest_url=""
+  while IFS=$'\t' read -r number state merged_at closed_at created_at base url; do
+    [[ -z "${number}" ]] && continue
+    # ISO 8601 UTC timestamps sort as strings.
+    if [[ -z "${newest_created}" || "${created_at}" > "${newest_created}" ]]; then
+      newest_created="${created_at}"
+      newest_number="${number}"
+      newest_state="${state}"
+      newest_at="${closed_at}"
+      [[ "${merged_at}" != "-" ]] && newest_at="${merged_at}"
+      newest_base="${base}"
+      newest_url="${url}"
+    fi
+  done <<<"${rows}"
+
+  if [[ -z "${newest_number}" ]]; then
+    echo "[OK] No PR for ${branch} yet" | tee -a "$logfile"
+    return 0
+  fi
+
+  local verb="closed without a merge"
+  [[ "${newest_state}" == "MERGED" ]] && verb="merged"
+  local prefix="[FAIL]"
+  [[ "${dry_run}" == "1" ]] && prefix="[DRY RUN] A push would stop here:"
+  err_tee "${prefix} PR ${newest_number} was ${verb} at ${newest_at}: push to a new branch from ${newest_base:-${CGW_TARGET_BRANCH}} and open a new PR (--allow-closed-pr pushes anyway)"
+  err_tee "  ${newest_url}"
+  return 1
+}
+
 main() {
   local dry_run=0
   local skip_lint=0
@@ -66,6 +191,7 @@ main() {
   local no_venv=0
   local force_push=0
   local target_branch=""
+  local allow_closed_pr=0
 
   while [[ $# -gt 0 ]]; do
     case "${1}" in
@@ -86,15 +212,21 @@ main() {
         echo "  --worktree          Pre-push check the working tree (default; overrides"
         echo "                      CGW_PUSH_LINT_SCOPE=pushed for this run)"
         echo "  --no-venv           Forward to check_lint.sh: use system lint tool (no .venv)"
-        echo "  --force             Allow force-push (explicit --force-with-lease=<ref>:<sha>, or an"
-        echo "                      empty lease <ref>: if the branch doesn't exist on the remote yet)"
+        echo "  --force             Allow a force-push. The script sets the lease itself: it pushes with"
+        echo "                      --force-with-lease=<ref>:<sha>, <sha> being the remote head it just"
+        echo "                      fetched (an empty lease <ref>: when the branch is not on the remote"
+        echo "                      yet). It takes no --force-with-lease flag of its own."
         echo "  --branch <name>     Override push target branch (default: current branch)"
+        echo "  --allow-closed-pr   Push although the branch's newest PR is merged or closed"
         echo "  -h, --help          Show this help"
         echo ""
         echo "Safety checks performed:"
         echo "  - Verifies the configured remote (CGW_REMOTE) is reachable"
         echo "  - Blocks force-push to protected branches without explicit --force"
         echo "  - Warns if local branch is behind remote (may overwrite remote work)"
+        echo "  - Refuses a branch whose newest PR is merged or closed with none open (gh lookup;"
+        echo "    skipped for long-lived branches, a non-github.com remote, or --allow-closed-pr;"
+        echo "    gh missing or failing only warns)"
         echo "  - Optional pre-push lint check"
         echo ""
         echo "Environment:"
@@ -117,6 +249,7 @@ main() {
       --worktree) lint_scope="worktree" ;;
       --no-venv) no_venv=1 ;;
       --force) force_push=1 ;;
+      --allow-closed-pr) allow_closed_pr=1 ;;
       --branch)
         target_branch="${2:-}"
         shift
@@ -197,6 +330,22 @@ main() {
   fi
 
   log_section_end "BRANCH CHECK" "$logfile" "0"
+  echo "" | tee -a "$logfile"
+
+  # A push to a branch whose PR is already merged or closed adds commits no PR will merge.
+  local closed_pr_refusal=0
+  log_section_start "PR STATE CHECK" "$logfile"
+  if [[ ${allow_closed_pr} -eq 1 ]]; then
+    echo "[i] Skipped: --allow-closed-pr" | tee -a "$logfile"
+    log_section_end "PR STATE CHECK" "$logfile" "0"
+  elif _closed_pr_check "${target_branch}" "${dry_run}"; then
+    log_section_end "PR STATE CHECK" "$logfile" "0"
+  else
+    log_section_end "PR STATE CHECK" "$logfile" "1"
+    # A dry run reports the rest of the checks too, then exits 1 below.
+    [[ ${dry_run} -eq 1 ]] || exit 1
+    closed_pr_refusal=1
+  fi
   echo "" | tee -a "$logfile"
 
   # [2/5] Check remote reachability
@@ -360,6 +509,10 @@ main() {
 
   if [[ ${dry_run} -eq 1 ]]; then
     echo "=== DRY RUN -- no push performed ===" | tee -a "$logfile"
+    if [[ ${closed_pr_refusal} -eq 1 ]]; then
+      echo "A push would stop at the PR state check (see above): exit 1" | tee -a "$logfile"
+      exit 1
+    fi
     echo "Would push: ${target_branch} -> ${CGW_REMOTE}/${target_branch}" | tee -a "$logfile"
     if [[ ${force_push} -eq 1 ]]; then
       if [[ ${remote_branch_exists} -eq 0 ]]; then

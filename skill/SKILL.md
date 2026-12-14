@@ -216,7 +216,10 @@ commit with `commit_enhanced.sh "fixup! <subject of the target commit>"`, not wi
 `git commit --fixup`, then fold it with `rebase_safe.sh --squash-last <N> --autosquash
 --non-interactive`. The pre-push hook refuses such a commit on the source, target or a protected
 branch, so squash it before it reaches one. An `amend!` commit also needs `--body` with the target's
-new message (subject first): autosquash replaces the whole message with it.
+new message (subject first): autosquash replaces the whole message with it. To change only a
+message, make the `amend!` commit with nothing staged (`--staged-only` in a dirty tree): the wrapper
+makes it empty, and autosquash folds it as a message-only change. Do not use raw
+`git commit --amend` for this, also not inside `git rebase --exec`.
 
 **Freeform-message branches.** Branches matching `CGW_FREEFORM_MESSAGE_BRANCHES` in `.cgw.conf`
 (e.g. an `up/*` branch targeting another project's PR conventions) skip the conventional-format
@@ -290,7 +293,7 @@ script with `--help` to confirm rather than inventing it.
 | `commit_enhanced.sh` | `--non-interactive`, `--interactive`, `--staged-only`, `--all`, `--only <path>` (repeatable), `--skip-lint`, `--skip-md-lint`, `--no-venv`, `--sign`, `--no-sign`, `--strict-untracked`, `--no-untracked-check`, `--body <text>` (repeatable), `--body-file <path>` |
 | `check_lint.sh` | `--no-venv`, `--modified-only`, `--skip-lint`, `--skip-md-lint`, `--skip-typecheck`, `--md-only`, `--ref <rev>`, `--base <rev>`, `--unpushed` |
 | `fix_lint.sh` | `--non-interactive`, `--no-venv`, `--modified-only`, `--skip-md-lint`, `--md-only` — **no `--skip-lint`** |
-| `push_validated.sh` | `--non-interactive`, `--dry-run`, `--skip-lint`, `--skip-md-lint`, `--skip-typecheck`, `--pushed-only`, `--worktree`, `--no-venv`, `--force`, `--branch <name>` |
+| `push_validated.sh` | `--non-interactive`, `--dry-run`, `--skip-lint`, `--skip-md-lint`, `--skip-typecheck`, `--pushed-only`, `--worktree`, `--no-venv`, `--force`, `--branch <name>`, `--allow-closed-pr` |
 | `cherry_pick_commits.sh` | `--non-interactive`, `--commit <hash>`, `--only <pathspec>` (repeatable; partial pick), `--no-x`, `--dry-run`, `--source <branch>`, `--target <branch>` |
 
 Asymmetries that trip people up:

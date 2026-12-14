@@ -171,6 +171,7 @@ Undo a merge with
 ./scripts/git/push_validated.sh --branch hotfix/1.2  # push a different branch
 ./scripts/git/push_validated.sh --pushed-only # gate the committed branch, not the working tree
 ./scripts/git/push_validated.sh --worktree    # gate the working tree (default)
+./scripts/git/push_validated.sh --allow-closed-pr  # push although the branch's PR is merged or closed
 ```
 
 **Pushed-only gate.** By default the pre-push lint/typecheck runs against your working tree, so
