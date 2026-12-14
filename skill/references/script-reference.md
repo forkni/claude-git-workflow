@@ -610,7 +610,7 @@ token at a real terminal.
 | `--pushed-only` | Pre-push check the **committed** branch (`check_lint.sh --ref <branch> --base <remote>/<branch>`, or `--unpushed` for a new branch) instead of the working tree: whole-snapshot typecheck, lint/format/markdown on the pushed files only. Uncommitted work can't block the push. A snapshot setup failure (`check_lint.sh` exit 3) is fatal, not a lint error: fix the cause or use `--worktree` / `--skip-lint`. Also `CGW_PUSH_LINT_SCOPE=pushed` |
 | `--worktree` | Force the default working-tree scope for this run (overrides `CGW_PUSH_LINT_SCOPE=pushed`) |
 | `--no-venv` | Forward to `check_lint.sh`: use system lint tool (no .venv) |
-| `--force` | Allow force-push (explicit `--force-with-lease=<ref>:<sha>`, or an empty lease `<ref>:` when the branch doesn't exist on the remote yet; blocks for protected branches) |
+| `--force` | Allow a force-push. The script sets the lease itself: it pushes with `--force-with-lease=<ref>:<sha>`, `<sha>` being the remote head it just fetched (an empty lease `<ref>:` when the branch is not on the remote yet). It takes no `--force-with-lease` flag of its own. A protected branch also needs the typed `FORCE` confirmation |
 | `--branch <name>` | Override push target branch |
 | `--allow-closed-pr` | Skip the merged/closed-PR check and push to a branch whose newest PR is merged or closed |
 

@@ -216,7 +216,10 @@ commit with `commit_enhanced.sh "fixup! <subject of the target commit>"`, not wi
 `git commit --fixup`, then fold it with `rebase_safe.sh --squash-last <N> --autosquash
 --non-interactive`. The pre-push hook refuses such a commit on the source, target or a protected
 branch, so squash it before it reaches one. An `amend!` commit also needs `--body` with the target's
-new message (subject first): autosquash replaces the whole message with it.
+new message (subject first): autosquash replaces the whole message with it. To change only a
+message, make the `amend!` commit with nothing staged (`--staged-only` in a dirty tree): the wrapper
+makes it empty, and autosquash folds it as a message-only change. Do not use raw
+`git commit --amend` for this, also not inside `git rebase --exec`.
 
 **Freeform-message branches.** Branches matching `CGW_FREEFORM_MESSAGE_BRANCHES` in `.cgw.conf`
 (e.g. an `up/*` branch targeting another project's PR conventions) skip the conventional-format

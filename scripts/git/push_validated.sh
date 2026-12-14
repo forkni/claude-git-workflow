@@ -20,8 +20,10 @@
 #                       working tree; lint scoped to pushed files, typecheck whole-snapshot
 #   --worktree          Check the working tree (default; overrides CGW_PUSH_LINT_SCOPE)
 #   --no-venv           Forward to check_lint.sh: use system lint tool (no .venv)
-#   --force             Allow force-push (explicit --force-with-lease=<ref>:<sha>, or an
-#                       empty lease <ref>: if the branch doesn't exist on the remote yet)
+#   --force             Allow a force-push. The script sets the lease itself: it pushes with
+#                       --force-with-lease=<ref>:<sha>, <sha> being the remote head it just
+#                       fetched (an empty lease <ref>: when the branch is not on the remote
+#                       yet). It takes no --force-with-lease flag of its own.
 #   --branch <name>     Override push target branch (default: current branch)
 #   --allow-closed-pr   Skip the merged/closed-PR check (push to a branch whose PR is done)
 #   -h, --help          Show help
@@ -210,8 +212,10 @@ main() {
         echo "  --worktree          Pre-push check the working tree (default; overrides"
         echo "                      CGW_PUSH_LINT_SCOPE=pushed for this run)"
         echo "  --no-venv           Forward to check_lint.sh: use system lint tool (no .venv)"
-        echo "  --force             Allow force-push (explicit --force-with-lease=<ref>:<sha>, or an"
-        echo "                      empty lease <ref>: if the branch doesn't exist on the remote yet)"
+        echo "  --force             Allow a force-push. The script sets the lease itself: it pushes with"
+        echo "                      --force-with-lease=<ref>:<sha>, <sha> being the remote head it just"
+        echo "                      fetched (an empty lease <ref>: when the branch is not on the remote"
+        echo "                      yet). It takes no --force-with-lease flag of its own."
         echo "  --branch <name>     Override push target branch (default: current branch)"
         echo "  --allow-closed-pr   Push although the branch's newest PR is merged or closed"
         echo "  -h, --help          Show this help"

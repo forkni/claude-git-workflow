@@ -313,6 +313,14 @@ every upstream hunk, keep local. Blob hashes and memory of which side is newer d
 ./scripts/git/commit_enhanced.sh "fixup! feat: add the parser"
 ./scripts/git/rebase_safe.sh --squash-last 5 --autosquash
 
+# Change only a commit's message (no file changes), e.g. after a squash: an
+# amend! commit with nothing staged is made empty, and --autosquash replaces
+# the target's whole message with the body (subject first). --staged-only
+# keeps unstaged edits out of it. Never a raw `git commit --amend`:
+./scripts/git/commit_enhanced.sh --staged-only "amend! feat: add the parser" \
+  --body "feat: add the config parser" --body "Detail paragraph."
+./scripts/git/rebase_safe.sh --squash-last 5 --autosquash --non-interactive
+
 # Abort in-progress rebase:
 ./scripts/git/rebase_safe.sh --abort
 
