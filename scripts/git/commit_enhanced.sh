@@ -33,6 +33,9 @@
 #   - --only <path>: explicit selection, resets index, stages listed paths only.
 #     Force-stages (git add -f) paths already tracked, so a path that became
 #     gitignored after it was first committed can still be selected explicitly.
+#   - An "amend! <subject>" commit with nothing to commit is made empty
+#     (git --allow-empty): a message-only change that --autosquash folds into
+#     its target. Every other subject still needs a change to commit.
 # Returns:
 #   0 on successful commit, 1 on failure
 
@@ -44,7 +47,7 @@ source "${SCRIPT_DIR}/_common.sh"
 
 # A half-applied update can pair this script with older libraries. A missing function exits
 # 127, and a check that calls it reads that as a plain "no". Refuse instead.
-_NEEDS=(cgw_amend_message_ok cgw_check_commit_message cgw_commit_message_mode
+_NEEDS=(cgw_amend_message_ok cgw_check_commit_message cgw_commit_message_mode cgw_commit_subject
   cgw_commit_subject_length cgw_confirm cgw_filter_local_files cgw_is_local_file cgw_is_log_path
   cgw_paths_diverging_from_index cgw_run_format_check cgw_run_lint_check cgw_run_lint_fix
   cgw_run_markdownlint_check cgw_run_markdownlint_fix cgw_run_staged_checks
@@ -388,6 +391,14 @@ _usage() {
   echo "    ./scripts/git/commit_enhanced.sh --only src/a.py \"fix: guard nil response\" \\"
   echo "      --body \"Timeouts return nil; treat them as a failed request.\" \\"
   echo "      --body \"Co-Authored-By: Name <name@example.com>\""
+  echo ""
+  echo "Message-only change (autosquash):"
+  echo "  An \"amend! <target subject>\" commit with nothing to commit is made empty, so"
+  echo "  rebase_safe.sh --autosquash replaces only the target's message with the body."
+  echo "  In a dirty tree, add --staged-only and stage nothing:"
+  echo "    ./scripts/git/commit_enhanced.sh --staged-only \\"
+  echo "      \"amend! feat: add the parser\" --body \"feat: add the config parser\""
+  echo "  Every other subject with nothing to commit stops with \"No changes to commit\"."
   echo ""
   echo "During a merge (MERGE_HEAD present), the message is optional:"
   echo "  with none, uses git's prepared merge message (comments stripped)."
@@ -1044,9 +1055,22 @@ main() {
     exit 1
   fi
 
+  # An "amend! <subject>" commit may change the message only: --autosquash
+  # replaces the target's message with this commit's body and applies its
+  # (empty) diff. With nothing to commit, it is made with --allow-empty below,
+  # and _step_validate_message still requires the body. Every other subject
+  # with nothing to commit stops here, as before. (In a merge the subject is
+  # git's merge message, never an amend! one.)
+  local amend_subject=0
+  if [[ ${merge_in_progress} -eq 0 ]] && [[ "$(cgw_commit_subject "${commit_msg_param}")" == "amend! "* ]]; then
+    amend_subject=1
+  fi
+
   if [[ ${has_unstaged} -eq 0 ]] && [[ ${has_staged} -eq 0 ]]; then
     if [[ ${merge_in_progress} -eq 1 ]]; then
       echo "[!] Merge in progress; resolved tree matches HEAD -- concluding merge commit"
+    elif [[ ${amend_subject} -eq 1 ]]; then
+      echo "[i] No changes to commit; making a message-only amend! commit"
     else
       echo "[!] No changes to commit"
       # Nothing to refuse here, but a lone new file is the classic "why is
@@ -1097,7 +1121,7 @@ main() {
     if cgw_confirm "Stage all tracked changes?" --non-interactive accept; then
       git add -u
       unstage_local_only_files
-      if git diff --cached --quiet && [[ ${merge_in_progress} -eq 0 ]]; then
+      if git diff --cached --quiet && [[ ${merge_in_progress} -eq 0 ]] && [[ ${amend_subject} -eq 0 ]]; then
         echo "[OK] Changes staged"
         echo "[!] No changes to commit (tracked changes were in local-only files and were excluded)"
         exit 0
@@ -1219,6 +1243,12 @@ main() {
   # unrelated dirty working-tree files elsewhere are irrelevant to whether
   # *this* commit would be empty.
   if [[ ${merge_in_progress} -eq 1 ]] && [[ ${has_staged} -eq 0 ]]; then
+    _commit_cmd+=(--allow-empty)
+  fi
+  # A message-only amend! commit: the index still matches HEAD after staging,
+  # --only and the local-only unstage (see amend_subject above).
+  if [[ ${amend_subject} -eq 1 ]] && git diff --cached --quiet; then
+    echo "[i] Message-only amend! commit: no file changes; --autosquash replaces the target's message"
     _commit_cmd+=(--allow-empty)
   fi
 

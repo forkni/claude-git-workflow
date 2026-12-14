@@ -100,6 +100,61 @@ load '_commit_common'
   [ "${status}" -eq 0 ]
 }
 
+# A lane that had to fix only a message after a squash ran a raw
+# `git commit --amend -F` inside `git rebase --exec`: the wrapper refused an
+# empty amend! commit ("No changes to commit").
+@test "an amend! commit with nothing to commit is made empty and autosquash changes only the message" {
+  echo "one" >"${TEST_REPO_DIR}/a.txt"
+  git -C "${TEST_REPO_DIR}" add a.txt
+  _run_commit "--skip-lint \"feat: add a\""
+  local tree_before
+  tree_before="$(git -C "${TEST_REPO_DIR}" rev-parse HEAD^{tree})"
+
+  run _run_commit "\"amend! feat: add a\" --body \"feat: add the a file\" --body \"Detail.\""
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Message-only amend! commit"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "amend! feat: add a" ]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse HEAD^{tree})" = "${tree_before}" ]
+
+  run bash -c "
+    cd '${TEST_REPO_DIR}'
+    export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${TEST_REPO_DIR}' CGW_NON_INTERACTIVE=1
+    bash '${CGW_PROJECT_ROOT}/scripts/git/rebase_safe.sh' --squash-last 2 --autosquash --non-interactive
+  "
+  [ "${status}" -eq 0 ]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%B)" = $'feat: add the a file\n\nDetail.' ]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s HEAD~1)" = "feat: dev commit" ]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse HEAD^{tree})" = "${tree_before}" ]
+}
+
+@test "a message-only amend! commit with --staged-only leaves unstaged edits out" {
+  echo "edit" >>"${TEST_REPO_DIR}/README.md"
+  run _run_commit "--staged-only \"amend! feat: dev commit\" --body \"feat: better subject\""
+  [ "${status}" -eq 0 ]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "amend! feat: dev commit" ]
+  [ -z "$(git -C "${TEST_REPO_DIR}" diff --name-only HEAD~1 HEAD)" ]
+  [ -n "$(git -C "${TEST_REPO_DIR}" diff --name-only)" ]
+}
+
+@test "an empty amend! commit still needs the new message as its body" {
+  run _run_commit "\"amend! feat: dev commit\""
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"amend! commit needs"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: dev commit" ]
+}
+
+@test "with nothing to commit, a fixup! or plain subject still makes no commit" {
+  local head
+  head="$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)"
+  run _run_commit "\"fixup! feat: dev commit\""
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"No changes to commit"* ]]
+  run _run_commit "\"feat: other\" --body \"feat: x\""
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"No changes to commit"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)" = "${head}" ]
+}
+
 # ── CGW_LOG_DIR ───────────────────────────────────────────────────────────────
 # Each linked worktree got a logs/ folder from the wrappers. CGW_LOG_DIR in the
 # main worktree's .cgw.conf (which a linked worktree falls back to) moves them.
