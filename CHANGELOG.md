@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.29.0 (2026-12-14)
+
+> Changes since `v0.28.0`
+
+### New Features
+
+- **`push_validated.sh` refuses a branch whose PR is merged or closed**: a push to a branch whose PR is already merged adds commits that no PR will merge. On 2026-12-13 a HyprZero lane pushed a review fix to a branch 20 minutes after its PR was merged, and a second PR was needed. Before the push, the script now runs `gh pr list --head <branch> --state all` in the `CGW_REMOTE`, `origin` and `upstream` repos (a fork's PR lives upstream) and keeps the PRs whose head is the `CGW_REMOTE` repo. When none is open and the newest is merged or closed, it exits `1` with `PR <n> was merged at <time>: push to a new branch from <base> and open a new PR`. An open PR or no PR pushes as before, and the lookup stops at the first open PR. If `gh` is missing or fails, the script prints one warning and pushes. The check is skipped for long-lived branches (source, target, default, protected) and for a remote that is not on github.com. `--allow-closed-pr` skips it; `--dry-run` reports the refusal and exits `1`.
+- **A message-only change through `commit_enhanced.sh`**: an `amend!` subject with nothing to commit stopped with "No changes to commit", so the only way to change a commit's message alone was a raw `git commit --amend`. Now, when the run selects no content (no `--only`, nothing staged, and a clean tree or `--staged-only`), the wrapper makes an empty `amend!` commit with `--allow-empty`, and `rebase_safe.sh --autosquash` folds it as a message-only change. The body with the new message is still required. A run that selects paths, or whose only staged file is local-only, still fails when nothing is left to commit, and every other subject with nothing to commit stops as before. The skill's "Autosquash subjects" paragraph, `wrapper-recipes.md` and `--help` show the recipe.
+
+### Behaviour changes
+
+- **The default `CGW_NET_TIMEOUT` is 600 s (was 120 s)**: a push's time includes the remote's pre-push hook. In a repo whose hook runs its test suite (about 4.5 minutes), every `push_validated.sh` run ended in `git push timed out after 120s` (exit `124`) although the hook passed. 600 s still ends a hung remote; `0` still means no limit, and a value in `.cgw.conf` still wins.
+
+### Fixes
+
+- **Timeout messages name the limit used**: `cgw_remote_reachable` and `cgw_remote_branch_exists` printed the raw `CGW_NET_TIMEOUT` value, while `cgw_net_git` falls back to the default for a value that is not a whole number. With `CGW_NET_TIMEOUT=10m` the message said "timed out after 10ms" although the limit was 600 s.
+
+### Docs
+
+- **`push_validated.sh --force` help text**: it read "explicit --force-with-lease=<ref>:<sha>", which reads as if the script takes that flag (passing it gives "Unknown flag"). The header comment, `--help` and `script-reference.md` now say that plain `--force` fetches the remote branch and pushes with `--force-with-lease=refs/heads/<branch>:<fetched sha>`, or an empty lease when the branch is not on the remote yet.
+
 ## v0.28.0 (2026-12-07)
 
 > Changes since `v0.27.0`
