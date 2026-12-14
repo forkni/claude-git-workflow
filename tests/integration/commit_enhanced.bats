@@ -143,6 +143,27 @@ load '_commit_common'
   [ "$(git -C "${TEST_REPO_DIR}" log -1 --format=%s)" = "feat: dev commit" ]
 }
 
+# A run that selects content asked for a content change: when the selection
+# ends up empty, an amend! subject must not turn it into a message-only commit.
+@test "an amend! commit with --only on an unchanged path makes no commit" {
+  local head
+  head="$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)"
+  run _run_commit "--only DEV.md \"amend! feat: dev commit\" --body \"feat: better subject\""
+  [[ "${output}" == *"No changes to commit"* ]]
+  [[ "${output}" != *"Message-only amend! commit"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)" = "${head}" ]
+}
+
+@test "an amend! commit whose only staged file is local-only makes no commit" {
+  local head
+  head="$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)"
+  echo "# Claude" >"${TEST_REPO_DIR}/CLAUDE.md"
+  git -C "${TEST_REPO_DIR}" add -f CLAUDE.md
+  run _run_commit "--staged-only \"amend! feat: dev commit\" --body \"feat: better subject\""
+  [[ "${output}" != *"Message-only amend! commit"* ]]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)" = "${head}" ]
+}
+
 @test "with nothing to commit, a fixup! or plain subject still makes no commit" {
   local head
   head="$(git -C "${TEST_REPO_DIR}" rev-parse HEAD)"
