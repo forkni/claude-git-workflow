@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.29.1 (2026-12-23)
+
+> Changes since `v0.29.0`
+
+### Behaviour changes
+
+- **`/auto-git-workflow-cmd` sets `effort: medium`**: the command's frontmatter now sets the effort level. The level applies from the load of the menu to the end of that turn. An action that you pick from the menu in a later turn runs at the session's level.
+
 ## v0.29.0 (2026-12-14)
 
 > Changes since `v0.28.0`
