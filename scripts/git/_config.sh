@@ -268,6 +268,16 @@ CGW_CI_REQUIRED_WORKFLOWS||str|fill|conf'
 # Prints the table (builtins only -- _config.sh is sourced by every script).
 cgw_config_registry() { printf '%s\n' "${_CGW_REGISTRY}"; }
 
+# cgw_config_value_without_env <name> -- the value of a CGW_* setting for a call with no CGW_* in
+#   its environment: from .cgw.conf, else the default. A script that prints a command for later
+#   use compares with this, because an override of the current call is gone by then.
+cgw_config_value_without_env() (
+  unset "${!CGW_@}"
+  # shellcheck source=/dev/null
+  source "${SCRIPT_DIR}/_config.sh" >/dev/null 2>&1
+  printf '%s\n' "${!1:-}"
+)
+
 # Apply every registry default (computed settings are handled further down),
 # then validate by kind: a bad int, bool or enum value warns and resets to its
 # default.

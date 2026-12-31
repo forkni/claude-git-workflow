@@ -56,8 +56,9 @@ source "${SCRIPT_DIR}/_common.sh"
 # A half-applied update can pair this script with older libraries. A missing function exits
 # 127, which the checks below read as "no": the watch would run with no limit, and a missing
 # workflow reader would make CI look absent. Refuse instead.
-_NEEDS=(_cgw_gnu_timeout_available cgw_active_workflows cgw_branch_is_protected cgw_confirm
-  cgw_create_backup_tag cgw_is_tree_clean cgw_net_git cgw_pr_view cgw_remote_owner_repo
+_NEEDS=(_cgw_gnu_timeout_available cgw_active_workflows cgw_branch_is_protected
+  cgw_config_value_without_env cgw_confirm cgw_create_backup_tag cgw_is_tree_clean
+  cgw_main_worktree_root cgw_net_git cgw_pr_view cgw_remote_owner_repo
   cgw_require_gh cgw_set_non_interactive cgw_tree_dirty_paths cgw_workflow_may_run_on_pr)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
@@ -127,24 +128,29 @@ _worktree_of() {
 #   command, is left out. With no step there is no line.
 _print_next() {
   local base="$1" head="$2" head_sha="$3" method="$4" logfile="$5"
-  local line="NEXT:" n=0 step remote="" target="" qbase cur main_wt base_wt head_wt cmd
+  local line="NEXT:" n=0 step remote="" synced=0 qbase cur main_wt base_wt head_wt cmd
   local -a steps=()
   qbase=$(printf '%q' "${base}")
-  # An override from the environment is gone in the next call.
-  [[ "${CGW_REMOTE}" == "origin" ]] || remote="CGW_REMOTE=$(printf '%q' "${CGW_REMOTE}") "
+  # An override from the environment is gone in the next call: print it.
+  [[ "${CGW_REMOTE}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] ||
+    remote="CGW_REMOTE=$(printf '%q' "${CGW_REMOTE}") "
   cur=$(git rev-parse --show-toplevel 2>/dev/null)
-  main_wt=$(git worktree list --porcelain | awk '/^worktree / { print substr($0, 10); exit }')
+  main_wt=$(cgw_main_worktree_root)
 
   [[ "${CGW_CI_VERIFY:-1}" == "0" ]] || steps+=("CI gate: ${remote}./scripts/git/verify_ci.sh --branch ${qbase}")
 
-  local has_base=0
   if git show-ref --verify --quiet "refs/heads/${base}"; then
-    has_base=1
     cmd="${remote}./scripts/git/sync_branches.sh --branch ${qbase}"
     base_wt=$(_worktree_of "${base}")
-    # Git checks a branch out in one worktree only, so the sync must run there.
-    [[ -n "${base_wt}" && ! "${base_wt}" -ef "${cur}" ]] && cmd="(cd $(printf '%q' "${base_wt}") && ${cmd})"
-    steps+=("sync: ${cmd}")
+    if [[ -z "${base_wt}" || "${base_wt}" -ef "${cur}" ]]; then
+      synced=1
+    elif [[ -f "${base_wt}/scripts/git/sync_branches.sh" ]]; then
+      # Git checks a branch out in one worktree only, so the sync must run there. A worktree
+      # does not always have the wrappers: many repos git-ignore them.
+      cmd="(cd $(printf '%q' "${base_wt}") && ${cmd})"
+      synced=1
+    fi
+    [[ ${synced} -eq 1 ]] && steps+=("sync: ${cmd}")
   fi
 
   # Only a branch whose tip is the merged head is this PR's: a fork PR can have the same name.
@@ -156,15 +162,17 @@ _print_next() {
       if [[ ! -d "${head_wt}" ]]; then
         steps+=("clean up: ./scripts/git/worktree_manage.sh prune")
       elif [[ "${head_wt}" -ef "${cur}" ]]; then
-        steps+=("clean up, after you leave this worktree: (cd $(printf '%q' "${main_wt}") && ${cmd})")
+        [[ -f "${main_wt}/scripts/git/worktree_manage.sh" ]] &&
+          steps+=("clean up, after you leave this worktree: (cd $(printf '%q' "${main_wt}") && ${cmd})")
       else
         steps+=("clean up: ${cmd}")
       fi
-    elif [[ -z "${head_wt}" && ${has_base} -eq 1 && "${method}" == "merge" ]]; then
+    elif [[ -z "${head_wt}" && ${synced} -eq 1 && "${method}" == "merge" &&
+      "${base}" == "$(cgw_config_value_without_env CGW_TARGET_BRANCH)" ]]; then
       # branch_cleanup.sh lists what is merged into the local target branch: it needs the sync, and
-      # finds nothing after a squash or a rebase, or while the branch is checked out.
-      [[ "${base}" == "${CGW_TARGET_BRANCH:-}" ]] || target="CGW_TARGET_BRANCH=${qbase} "
-      steps+=("clean up, after the sync: ${target}./scripts/git/branch_cleanup.sh")
+      # finds nothing after a squash or a rebase, or while the branch is checked out. Never print
+      # it with another CGW_TARGET_BRANCH: that takes the protection from the real target branch.
+      steps+=("clean up, after the sync: ./scripts/git/branch_cleanup.sh")
     fi
   fi
 

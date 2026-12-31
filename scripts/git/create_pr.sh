@@ -50,7 +50,7 @@ source "${SCRIPT_DIR}/_common.sh"
 
 # A half-applied update can pair this script with older libraries. A missing function exits
 # 127, and a check that calls it reads that as a plain "no". Refuse instead.
-_NEEDS=(cgw_net_git cgw_remote_branch_exists cgw_remote_owner_repo cgw_require_gh cgw_rev_count
+_NEEDS=(cgw_config_value_without_env cgw_net_git cgw_remote_branch_exists cgw_remote_owner_repo cgw_require_gh cgw_rev_count
   cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
@@ -528,10 +528,12 @@ ${branch_line}"
     echo "Full log: $logfile"
     if [[ -n "${pr_num}" ]]; then
       local gate="" review="a review of PR #${pr_num} before the merge"
-      # The PR's checks run in the base repo. An override from the environment is gone in the next call.
+      # The PR's checks run in the base repo. Print the remote when the next call would use another
+      # one: an override from the environment is gone by then.
       local gate_remote="${CGW_REMOTE}"
       [[ ${cross_repo} -eq 1 ]] && gate_remote="${base_remote}"
-      [[ "${gate_remote}" == "origin" ]] || gate="CGW_REMOTE=$(printf '%q' "${gate_remote}") "
+      [[ "${gate_remote}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] ||
+        gate="CGW_REMOTE=$(printf '%q' "${gate_remote}") "
       gate+="./scripts/git/verify_ci.sh --pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}"
       if [[ "${CGW_CI_VERIFY:-1}" == "0" ]]; then
         echo "NEXT: (1) ${review}"

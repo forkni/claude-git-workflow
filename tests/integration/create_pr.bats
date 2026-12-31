@@ -522,6 +522,18 @@ _add_fake_upstream() {
   [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=upstream ./scripts/git/verify_ci.sh --pr 42 --sha "*" (2) a review of PR #42 before the merge" ]]
 }
 
+@test "cross-repo: the NEXT: gate names origin when .cgw.conf names the fork" {
+  install_mock_gh
+  _add_fake_upstream "https://github.com/fork-owner/claude-git-workflow.git"
+  git -C "${TEST_REPO_DIR}" remote rename upstream fork 2>/dev/null
+  git -C "${TEST_REPO_DIR}" push --quiet fork development
+  echo 'CGW_REMOTE="fork"' >"${TEST_REPO_DIR}/.cgw.conf"
+  run _run_create_pr --base-remote origin
+  [ "${status}" -eq 0 ]
+  grep -q -- "--repo forkni/claude-git-workflow" "${MOCK_BIN_DIR}/gh.log"
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=origin ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
+}
+
 @test "cross-repo: --dry-run preview shows the base repo and the qualified head" {
   install_mock_gh
   _add_fake_upstream
