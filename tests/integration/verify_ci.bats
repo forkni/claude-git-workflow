@@ -617,7 +617,7 @@ BILLING='The job was not started because recent account payments have failed'
   local pushed url='https://github.com/forkni/claude-git-workflow/actions/runs/201/job/911'
   pushed=$(_push_feature_head)
   export MOCK_GH_PR_42_HEADREFOID="${pushed}"
-  export MOCK_GH_CHECKS_JSON="fail\tBranch Protection\tvalidate\t${url}\nfail\tscan\tscan\thttps://ci.example.com/7\n${CHECK_DOCS_PASS}"
+  export MOCK_GH_CHECKS_JSON="fail\tBranch Protection\tvalidate\t${url}\nfail\t-\tscan\thttps://ci.example.com/7\n${CHECK_DOCS_PASS}"
   export MOCK_GH_JOB_911_NOTES='Process completed with exit code 1.'
   run --separate-stderr _run_verify_ci --pr 42
   [ "${status}" -eq 1 ]
@@ -633,7 +633,7 @@ BILLING='The job was not started because recent account payments have failed'
   local pushed
   pushed=$(_push_feature_head)
   export MOCK_GH_PR_42_HEADREFOID="${pushed}"
-  export MOCK_GH_CHECKS_JSON='fail\tscan\tscan\thttps://ci.example.com/7'
+  export MOCK_GH_CHECKS_JSON='fail\t-\tscan\thttps://ci.example.com/7'
   run --separate-stderr _run_verify_ci --pr 42
   [ "${status}" -eq 1 ]
   [ "${output}" == "CI: red scan https://ci.example.com/7" ]
@@ -688,27 +688,55 @@ BILLING='The job was not started because recent account payments have failed'
   [ "${lines[2]}" == "CI: note lint: ${BILLING}" ]
 }
 
-@test "a read that times out ends the reading and keeps the red verdict" {
-  install_mock_gh
-  # A `timeout` whose limit is reached at once for the annotations; other calls go to the real one.
-  local real
-  real=$(command -v timeout) || skip "no timeout"
+# _install_timeout_stub <pattern> <exit code> -- a GNU `timeout` that reaches its limit at once for
+# a call that matches <pattern>, and runs every other call with no limit
+_install_timeout_stub() {
   cat >"${MOCK_BIN_DIR}/timeout" <<EOF
 #!/usr/bin/env bash
-case "\$*" in
-  --version) echo "timeout (GNU coreutils) 9.0" ;;
-  *annotations*) echo "\$*" >>"${MOCK_BIN_DIR}/timeout.log"; exit 124 ;;
-  *) exec "${real}" "\$@" ;;
-esac
+if [[ "\${1:-}" == "--version" ]]; then
+  echo "timeout (GNU coreutils) 9.9"
+  exit 0
+fi
+if [[ "\$*" == *${1}* ]]; then
+  echo "\$*" >>"${MOCK_BIN_DIR}/timeout.log"
+  exit ${2}
+fi
+while [[ "\${1:-}" == -* ]]; do [[ "\$1" == "-k" ]] && shift; shift; done
+shift
+exec "\$@"
 EOF
   chmod +x "${MOCK_BIN_DIR}/timeout"
-  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}"
-  export MOCK_GH_RUN_102_JOBS='901\tlint\n902\ttest'
-  run --separate-stderr _run_verify_ci --branch development
-  [ "${status}" -eq 1 ]
-  [ "${output}" == "CI: red Docs Validation https://github.com/forkni/claude-git-workflow/actions/runs/102" ]
-  [ "$(wc -l <"${MOCK_BIN_DIR}/timeout.log")" -eq 1 ]
-  grep -q -- '-k 5 15 gh api --paginate' "${MOCK_BIN_DIR}/timeout.log"
+}
+
+@test "a read that times out or is killed ends the reading and keeps the red verdict" {
+  install_mock_gh
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}\n${RUN_DOCS_FAIL//102/103}"
+  export MOCK_GH_RUN_102_JOBS='901\tlint\n902\ttest' MOCK_GH_RUN_103_JOBS='903\tlint'
+  local call rc
+  for call in /jobs /annotations; do
+    for rc in 124 137; do
+      _install_timeout_stub "${call}" "${rc}"
+      : >"${MOCK_BIN_DIR}/timeout.log"
+      run --separate-stderr _run_verify_ci --branch development
+      [ "${status}" -eq 1 ]
+      [ "${#lines[@]}" -eq 2 ]
+      [[ "${output}" != *"CI: note"* ]]
+      [ "$(wc -l <"${MOCK_BIN_DIR}/timeout.log")" -eq 1 ]
+      grep -q -- '-k 5 15 gh api --paginate' "${MOCK_BIN_DIR}/timeout.log"
+    done
+  done
+}
+
+@test "PR mode: an external check named like a required workflow does not stand in for it: exit 2" {
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_CHECKS_JSON="pass\t-\tBranch Protection\thttps://ci.example.com/7\n${CHECK_DOCS_PASS}"
+  export CGW_CI_REQUIRED_WORKFLOWS="Branch Protection"
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == "CI: unverified -- required workflow(s) not registered on PR #42 head ${pushed:0:7}: Branch Protection" ]]
 }
 
 @test "a green or an unverified verdict reads no job and no annotation" {
@@ -744,13 +772,15 @@ _filter() {
   _filter _CI_NOTES_JQ >"${MOCK_BIN_DIR}/f.jq"
   run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' '${CGW_PROJECT_ROOT}/tests/fixtures/gh_annotations.json' | tr -d '\r'"
   [ "${status}" -eq 0 ]
-  [ "${#lines[@]}" -eq 5 ]
+  [ "${#lines[@]}" -eq 7 ]
   [ "${lines[0]}" == "Process completed with exit code 1." ]
   [ "${lines[1]}" == "src/a.py:12 Ruff (F401): os imported but unused" ]
   [ "${lines[2]}" == "first line second line [31mred" ]
   # Next line, line separator, C1 escape and bidi override: a line break to some readers.
   [ "${lines[3]}" == "a CI: green b [31mc d" ]
   [ "${#lines[4]}" -eq 300 ]
+  [ "${lines[5]}" == "no path" ]
+  [ "${lines[6]}" == "src/a.py no line" ]
 }
 
 @test "_CI_RUNS_JQ keeps the newest run per workflow+event, oldest id first" {
@@ -778,12 +808,20 @@ _filter() {
   [ "${output}" == $'pass\tBranch Protection\tvalidate\thttps://x/1' ]
 }
 
-@test "_CI_CHECKS_JQ gives a check with no workflow its own name, so that the link stays" {
+@test "_CI_RUNS_JQ keeps a workflow name in one field and otherwise as it is" {
+  _require_jq
+  _filter _CI_RUNS_JQ >"${MOCK_BIN_DIR}/f.jq"
+  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'[{\"databaseId\":1,\"workflowName\":\"A\\tB\\nC  D\\u200dE\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"failure\",\"url\":\"u1\"}]' | tr -d '\r'"
+  [ "${status}" -eq 0 ]
+  [ "${output}" == $'1\tA B C  D\xe2\x80\x8dE\tpush\tcompleted\tfailure\tu1' ]
+}
+
+@test "_CI_CHECKS_JQ gives a check with no workflow a dash, and keeps a workflow name in one field" {
   _require_jq
   _filter _CI_CHECKS_JQ >"${MOCK_BIN_DIR}/f.jq"
-  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'[{\"bucket\":\"fail\",\"workflow\":\"\",\"name\":\"Easy\\tCLA\",\"link\":\"https://x/1\"}]' | tr -d '\r'"
+  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'[{\"bucket\":\"fail\",\"workflow\":\"\",\"name\":\"Easy\\tCLA\",\"link\":\"https://x/1\"},{\"bucket\":\"fail\",\"workflow\":\"\\t\",\"name\":\"b\",\"link\":\"https://x/2\"},{\"bucket\":\"pass\",\"workflow\":\"A\\tB\\nC  D\",\"name\":\"c\",\"link\":\"https://x/3\"}]' | tr -d '\r'"
   [ "${status}" -eq 0 ]
-  [ "${output}" == $'fail\tEasy CLA\tEasy CLA\thttps://x/1' ]
+  [ "${output}" == $'fail\t-\tEasy CLA\thttps://x/1\nfail\t-\tb\thttps://x/2\npass\tA B C  D\tc\thttps://x/3' ]
 }
 
 # ── Older libraries than the script (a half-applied tooling update) ───────────

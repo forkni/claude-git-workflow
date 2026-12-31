@@ -66,11 +66,13 @@ done
 
 # gh --jq filters (gojq built into gh: no external jq needed). Both print raw TSV rows.
 # Runs: newest run per workflow+event (reruns replace their predecessor), oldest first.
-readonly _CI_RUNS_JQ='group_by([.workflowName, .event]) | map(max_by(.databaseId)) | sort_by(.databaseId) | .[] | "\(.databaseId)\t\(.workflowName)\t\(.event)\t\(.status)\t\(.conclusion)\t\(.url)"'
+# `cell` keeps a workflow name in its field: only what splits a row becomes a space, because the
+# rest must stay equal to the name in CGW_CI_REQUIRED_WORKFLOWS.
+readonly _CI_RUNS_JQ='def cell: gsub("[\\p{Cc}\\p{Zl}\\p{Zp}]+"; " "); group_by([.workflowName, .event]) | map(max_by(.databaseId)) | sort_by(.databaseId) | .[] | "\(.databaseId)\t\(.workflowName | cell)\t\(.event)\t\(.status)\t\(.conclusion)\t\(.url)"'
 # PR checks: one row per check with gh's own bucket (pass|fail|pending|skipping|cancel). A check
-# of another app than Actions has no workflow: its name goes there, because `read` drops an empty
-# field between tabs and the link would then be lost.
-readonly _CI_CHECKS_JQ='def line: gsub("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+"; " "); .[] | "\(.bucket)\t\(if (.workflow // "") == "" then (.name | line) else .workflow end)\t\(.name | line)\t\(.link)"'
+# of another app than Actions has no workflow and gets `-`: `read` drops an empty field between
+# tabs, and the check's own name there could pass for a required workflow.
+readonly _CI_CHECKS_JQ='def cell: gsub("[\\p{Cc}\\p{Zl}\\p{Zp}]+"; " "); def line: gsub("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+"; " "); .[] | "\(.bucket)\t\((.workflow // "") | if test("[^\\s\\p{Z}\\p{Cc}\\p{Cf}]") then cell else "-" end)\t\(.name | line)\t\(.link)"'
 
 # Failed jobs of a run: job id, name. The id of a job is also the id of its check run.
 # `line` puts a text that a CI job controls on one line: blanks, control and format characters
@@ -78,7 +80,7 @@ readonly _CI_CHECKS_JQ='def line: gsub("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+"; " "); .[] |
 readonly _CI_JOBS_JQ='def line: gsub("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+"; " "); .jobs[] | select(.conclusion != null and (.conclusion | test("^(success|skipped|neutral)$") | not)) | "\(.id)\t\(.name | line)"'
 # Failure annotations of a check run, one line each, at most 300 characters. The runner gives its
 # own messages the path `.github`: no place.
-readonly _CI_NOTES_JQ='def line: gsub("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+"; " "); .[] | select(.annotation_level == "failure" and ((.message // "") | test("[^\\s\\p{Z}\\p{Cc}\\p{Cf}]"))) | (if (.path // ".github") == ".github" then "" else "\(.path):\(.start_line) " end) + (if (.title // "") == "" then "" else "\(.title): " end) + .message | line | .[0:300]'
+readonly _CI_NOTES_JQ='def line: gsub("[\\s\\p{Z}\\p{Cc}\\p{Cf}]+"; " "); .[] | select(.annotation_level == "failure" and ((.message // "") | test("[^\\s\\p{Z}\\p{Cc}\\p{Cf}]"))) | (if (.path // "") == "" or .path == ".github" then "" elif .start_line then "\(.path):\(.start_line) " else "\(.path) " end) + (if (.title // "") == "" then "" else "\(.title): " end) + .message | line | .[0:300]'
 
 # Virtual clock: every wait advances it by the requested seconds, deadlines compare against
 # it, and the real sleep can be shortened (CGW_CI_TEST_SLEEP=0 in tests) without changing
@@ -269,7 +271,7 @@ _ci_note_api() {
 # one entry per failed run or check: "run:<run id>" or "job:<job id><TAB><name>". Jobs with the
 # same message share one line. Limits: 20 jobs, 10 messages, 5 names per message; a limit that cut
 # something says so in a "CI: note (...)" line. A failed read is a note on stderr and never changes
-# the verdict; a read that timed out ends the reading.
+# the verdict; a read that timed out (124, or 137 when gh had to be killed) ends the reading.
 _ci_red_notes() {
   local ref jobs id name notes text rows="" count=0 line cut="" rc
   [[ ${#red_refs[@]} -gt 0 ]] || return 0
@@ -279,7 +281,7 @@ _ci_red_notes() {
       jobs=$(_ci_note_api "actions/runs/${ref#run:}/jobs" "${_CI_JOBS_JQ}") || rc=$?
       if [[ ${rc} -ne 0 ]]; then
         _ci_note "The failed jobs of run #${ref#run:} could not be read (see ${logfile})"
-        [[ ${rc} -eq 124 ]] && break
+        [[ ${rc} -eq 124 || ${rc} -eq 137 ]] && break
         continue
       fi
     else
@@ -296,7 +298,7 @@ _ci_red_notes() {
       notes=$(_ci_note_api "check-runs/${id}/annotations" "${_CI_NOTES_JQ}") || rc=$?
       if [[ ${rc} -ne 0 ]]; then
         _ci_note "The annotations of job ${name} could not be read (see ${logfile})"
-        [[ ${rc} -eq 124 ]] && break 2
+        [[ ${rc} -eq 124 || ${rc} -eq 137 ]] && break 2
         continue
       fi
       while IFS= read -r text; do
@@ -583,6 +585,7 @@ _ci_pr_mode() {
       state=$(_ci_check_state "${bucket}")
       case "${state}" in
         red)
+          [[ "${workflow}" == "-" ]] && workflow="${name}"
           red_lines+=("CI: red ${workflow} ${link}")
           # A check of another app than Actions has no job link, and no note.
           [[ "${link}" =~ /actions/runs/[0-9]+/job/([0-9]+) ]] && red_refs+=("job:${BASH_REMATCH[1]}"$'\t'"${name}")
