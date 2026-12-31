@@ -361,6 +361,69 @@ _setup_remote_merge() {
   git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature-a
 }
 
+# ── NEXT: line ────────────────────────────────────────────────────────────────
+
+# _next -- the last line of the output
+_next() { printf '%s' "${lines[${#lines[@]} - 1]}"; }
+
+GATE="CI gate: ./scripts/git/verify_ci.sh --branch main"
+SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
+
+@test "NEXT: names the CI gate, the sync, the merged local branch and the step of the repo" {
+  install_mock_gh
+  _setup_remote_merge
+  export CGW_NEXT_AFTER_MERGE=$'deploy: ./deploy.sh\nthen tell the team'
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up: ./scripts/git/branch_cleanup.sh (4) deploy: ./deploy.sh then tell the team" ]
+}
+
+@test "NEXT: names the worktree that has the merged branch, quoted for the shell" {
+  install_mock_gh
+  _setup_remote_merge
+  git -C "${TEST_REPO_DIR}" worktree add --quiet "${TEST_TMPDIR}/wt feature-a" feature-a
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up: ./scripts/git/worktree_manage.sh remove "*"/wt\\ feature-a" ]]
+}
+
+@test "NEXT: names no clean-up when the local branch is gone, or is not the merged head" {
+  install_mock_gh
+  _setup_remote_merge
+  run _run_merge_pr 42 --delete-branch
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  # A local branch of the same name with another tip: a fork PR, or commits the merge lacks.
+  git -C "${TEST_REPO_DIR}" branch --quiet feature-a main
+  export MOCK_GH_PR_ISCROSSREPOSITORY=true
+  rm -f "${MOCK_BIN_DIR}/merged.42" # the mock would report PR 42 as merged already
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+}
+
+@test "NEXT: leaves out the CI gate when it is off, and the sync when there is no local base branch" {
+  install_mock_gh
+  _setup_remote_merge
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" branch --quiet -D main
+  export CGW_CI_VERIFY=0
+  run _run_merge_pr 42 --delete-branch
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+}
+
+@test "no NEXT: line when a step failed after the merge, and none for a dry run" {
+  install_mock_gh
+  run _run_merge_pr 42 --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+  export MOCK_GH_API_EXIT=1
+  run _run_merge_pr 42 --delete-branch
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+}
+
 # ── pre-merge recovery point ──────────────────────────────────────────────────
 
 @test "a pre-merge backup tag is created at the base branch tip before merging" {

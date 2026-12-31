@@ -37,6 +37,8 @@
 #   --target <branch>      Override target (base) branch for this invocation
 #   --base-remote <name>   Remote of the repo that receives the PR (default: CGW_REMOTE)
 #   -h, --help             Show help
+# Output: the last line of a created PR is "NEXT: (1) <step> (2) <step>": the CI gate, then a
+#   review. The script runs none of them.
 # Returns:
 #   0 on successful PR creation, 1 on failure
 
@@ -520,6 +522,16 @@ ${branch_line}"
       echo "Draft PR created. Mark as Ready for Review when it is ready." | tee -a "$logfile"
     fi
     echo "Full log: $logfile"
+    if [[ -n "${pr_num}" ]]; then
+      local gate="" review="a review of PR #${pr_num} before the merge"
+      [[ ${cross_repo} -eq 1 ]] && gate="CGW_REMOTE=${base_remote} "
+      gate+="./scripts/git/verify_ci.sh --pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}"
+      if [[ "${CGW_CI_VERIFY:-1}" == "0" ]]; then
+        echo "NEXT: (1) ${review}"
+      else
+        echo "NEXT: (1) CI gate: ${gate} (2) ${review}"
+      fi | tee -a "$logfile" || true # the PR is open: a log error is no failure
+    fi
   else
     log_section_end "CREATE PR" "$logfile" "1"
     err "PR creation failed -- check log: ${logfile}"

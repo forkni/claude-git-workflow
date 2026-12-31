@@ -152,6 +152,8 @@ Set `CGW_MERGE_MODE="pr"` in `.cgw.conf` to use PRs by default.
 ./scripts/git/merge_pr.sh 42 --squash --allow-non-merge   # flattens the PR; explicit ack required
 ```
 
+`create_pr.sh` and `merge_pr.sh` end with a `NEXT:` line that names the steps that usually follow: the CI gate and a review after a new PR; the CI gate, the sync and the clean-up after a merge. Set `CGW_NEXT_AFTER_MERGE` in `.cgw.conf` to add a step of your repo, such as a deploy. The scripts only print the steps.
+
 `--retarget` is for stacked PRs in repos that don't auto-delete merged branches: it is validated
 before the merge (PR 43's base must be PR 42's head) and run right after it. The head branch is
 never deleted unless you pass `--delete-branch`, which also deletes the local branch of that

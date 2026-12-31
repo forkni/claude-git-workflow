@@ -341,7 +341,7 @@ conflict-free if untouched).
 | `--target <branch>` | Override target (base) branch for this invocation |
 | `--base-remote <name>` | Remote of the repo that receives the PR (default: `CGW_REMOTE`). A remote that resolves to a different repo makes a cross-repo PR: `--head <head-owner>:<branch>`, target branch checked on `<name>`, and a `CI gate:` line for `verify_ci.sh`. No config variable: pass it on each call |
 
-Requires `gh` CLI authenticated (`gh auth login`). Checks ahead/behind status, then opens a PR. The body reaches `gh` on stdin (`--body-file -`), so long bodies hit no command-line limit; `--dry-run` prints the body that would be sent.
+Requires `gh` CLI authenticated (`gh auth login`). Checks ahead/behind status, then opens a PR. The last line is `NEXT: (1) CI gate: <command> (2) a review of PR #N before the merge` (no CI gate when `CGW_CI_VERIFY=0`). The body reaches `gh` on stdin (`--body-file -`), so long bodies hit no command-line limit; `--dry-run` prints the body that would be sent.
 
 Passes `gh` an explicit `--repo <owner>/<repo>` resolved from the base remote's own `github.com` URL (`--base-remote`, else `CGW_REMOTE`; checks `pushurl` first, then `url`). Without this, `gh pr create` resolves its own target repo and — when `CGW_REMOTE` is a fork — defaults to the fork's parent/upstream repo instead of `CGW_REMOTE` itself. Aborts with an error if the remote isn't a recognizable `github.com` URL, rather than falling back to gh's own (unsafe) resolution.
 
@@ -738,7 +738,7 @@ Wraps `git switch`. Uncommitted tracked changes are listed and carried over; the
 | `--dry-run` | Validate and print the `gh` commands without merging |
 | `--non-interactive` | Accept all defaults, no prompts |
 
-Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit `--repo` resolved from `CGW_REMOTE`'s URL (like `create_pr.sh`) and aborts if it can't. Refuses a PR that isn't OPEN. `gh pr checks` carries no commit SHA, so right after a push it can report the *previous* head's green checks or "no checks reported": the gate therefore refuses a PR head that lags the pushed branch, refuses a recent head with no checks unless `--wait-checks`, refuses any head that still has no checks when the repo has an active workflow that runs on pull requests (its YAML mentions `pull_request`; an unreadable YAML or workflow list also refuses), merging "as no CI" only when none does, and pins the merge to the verified commit (`gh pr merge --match-head-commit`). After pushing, use `--wait-checks`. On success prints the merge SHA and the undo command `rollback_merge.sh --revert --target <sha>`.
+Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit `--repo` resolved from `CGW_REMOTE`'s URL (like `create_pr.sh`) and aborts if it can't. Refuses a PR that isn't OPEN. `gh pr checks` carries no commit SHA, so right after a push it can report the *previous* head's green checks or "no checks reported": the gate therefore refuses a PR head that lags the pushed branch, refuses a recent head with no checks unless `--wait-checks`, refuses any head that still has no checks when the repo has an active workflow that runs on pull requests (its YAML mentions `pull_request`; an unreadable YAML or workflow list also refuses), merging "as no CI" only when none does, and pins the merge to the verified commit (`gh pr merge --match-head-commit`). After pushing, use `--wait-checks`. On success prints the merge SHA and the undo command `rollback_merge.sh --revert --target <sha>`. The last line is `NEXT:` with the steps that apply: the CI gate and the sync of the base branch, the clean-up of the merged local branch or its worktree (both commands preview by default), and the text of `CGW_NEXT_AFTER_MERGE`. The script runs none of them.
 
 **`verify_ci.sh`** — Post-push CI gate: wait for the runs a push triggered and print one verdict
 
@@ -831,6 +831,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` �
 | `CGW_MARKDOWNLINT_ARGS=<args>` | Arguments passed to markdown lint tool |
 | `CGW_MARKDOWNLINT_FIX_ARGS=<args>` | Arguments for markdown auto-fix (default: `--fix`) |
 | `CGW_MARKDOWNLINT_NPX_FALLBACK=0` | Disable the `npx --yes markdownlint-cli2` fallback when no markdownlint binary is on `PATH` (default: `1` = enabled; auto-disabled if Node < 20 lacks RegExp `v` flag support) |
+| `CGW_NEXT_AFTER_MERGE=<text>` | A step that this repo needs after a merge, such as a deploy; `merge_pr.sh` prints it in its `NEXT:` line and never runs it |
 | `CGW_CI_VERIFY=0` | Disable the post-push CI gate (`verify_ci.sh` exits `3`; default: `1`) |
 | `CGW_CI_TIMEOUT_SECONDS=<n>` | Max seconds `verify_ci.sh` waits for runs to finish (default: `900`; per-call `--timeout`) |
 | `CGW_CI_POLL_INTERVAL=<n>` | Seconds between `verify_ci.sh` refreshes while watching (default: `15`; per-call `--poll`) |

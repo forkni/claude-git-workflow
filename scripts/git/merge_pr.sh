@@ -38,6 +38,9 @@
 #   --dry-run          Validate and print the gh commands without merging
 #   --non-interactive  Accept all defaults, no prompts
 #   -h, --help         Show help
+# Output: the last line after a merge is "NEXT: (1) <step> (2) <step> ...": the CI gate and the
+#   sync of the base branch, the clean-up of the merged local branch, and the step that
+#   CGW_NEXT_AFTER_MERGE names. The script runs none of them.
 # Returns:
 #   0 on success (or dry-run preview), 1 on failure
 #
@@ -109,6 +112,38 @@ _delete_local_head_branch() {
   fi
   echo "[WARN] Kept local branch ${branch}: ${reason}" | tee -a "${logfile}"
   return 0
+}
+
+# _print_next <base-branch> <head-branch> <merged-head-sha> <logfile> -- the NEXT: line: the steps that
+#   usually follow a merge, for the reader to choose from. A step that does not apply is left out;
+#   with no step there is no line. The clean-up is named only when the tip of the local head branch
+#   is the merged head: a branch of the same name with other commits (a fork PR) is not this PR's.
+_print_next() {
+  local base="$1" head="$2" head_sha="$3" logfile="$4" line="NEXT:" n=0 step wt
+  local -a steps=()
+  [[ "${CGW_CI_VERIFY:-1}" == "0" ]] || steps+=("CI gate: ./scripts/git/verify_ci.sh --branch ${base}")
+  if git show-ref --verify --quiet "refs/heads/${base}"; then
+    steps+=("sync: ./scripts/git/sync_branches.sh --branch ${base}")
+  fi
+  if [[ "${head}" != "${base}" ]] && ! cgw_branch_is_protected "${head}" --policy cleanup &&
+    [[ "$(git rev-parse --verify --quiet "refs/heads/${head}^{commit}")" == "${head_sha}" ]]; then
+    # The first entry is the main worktree, which cannot be removed.
+    wt=$(git worktree list --porcelain | awk -v b="branch refs/heads/${head}" '
+      /^worktree / { path = substr($0, 10); n++ }
+      $0 == b && n > 1 { print path }')
+    if [[ -n "${wt}" ]]; then
+      steps+=("clean up: ./scripts/git/worktree_manage.sh remove $(printf '%q' "${wt}")")
+    else
+      steps+=("clean up: ./scripts/git/branch_cleanup.sh")
+    fi
+  fi
+  [[ -n "${CGW_NEXT_AFTER_MERGE:-}" ]] && steps+=("${CGW_NEXT_AFTER_MERGE//$'\n'/ }")
+  [[ ${#steps[@]} -gt 0 ]] || return 0
+  for step in "${steps[@]}"; do
+    n=$((n + 1))
+    line+=" (${n}) ${step}"
+  done
+  echo "${line}" | tee -a "${logfile}"
 }
 
 main() {
@@ -735,7 +770,9 @@ main() {
     fi
   fi
   echo "Full log: ${logfile}"
-  [[ ${failed} -eq 0 ]]
+  [[ ${failed} -eq 0 ]] || return 1
+  # The merge is done: a log that cannot be written must not turn it into a failure.
+  _print_next "${base_branch}" "${head_branch}" "${head_sha}" "${logfile}" || true
 }
 
 main "${@}"

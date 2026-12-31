@@ -188,6 +188,10 @@ Its default timeout is 900s, longer than the Bash tool's 600s cap, so run it wit
 "complete" while the gate is pending, red or unverified. The fix loop, hard prohibitions and
 the manual fallback procedure are in [references/ci-verification.md](references/ci-verification.md).
 
+**The NEXT: line.** `create_pr.sh` and `merge_pr.sh` end with `NEXT: (1) <step> (2) <step> ...`. Run the
+CI gate yourself. Offer the other steps (a review, the sync, the clean-up, a deploy) to the user as
+one question, and run only what the user picks or has already asked for.
+
 ---
 
 ## Commit Message Format
