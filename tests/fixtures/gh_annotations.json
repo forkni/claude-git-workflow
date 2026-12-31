@@ -1,0 +1,8 @@
+[
+  {"path": ".github", "start_line": 46, "annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+  {"path": ".github", "start_line": 1, "annotation_level": "warning", "title": "", "message": "Node.js 20 actions are deprecated."},
+  {"path": "src/a.py", "start_line": 12, "annotation_level": "failure", "title": "Ruff (F401)", "message": "os imported but unused"},
+  {"path": ".github", "start_line": 1, "annotation_level": "failure", "title": null, "message": "first line\r\n\tsecond line\u001b[31mred"},
+  {"path": ".github", "start_line": 1, "annotation_level": "failure", "title": "", "message": " \n "},
+  {"path": ".github", "start_line": 1, "annotation_level": "failure", "title": "", "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+]

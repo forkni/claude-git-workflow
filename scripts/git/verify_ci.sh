@@ -33,7 +33,8 @@
 #   -h, --help         Show help
 # Returns:
 #   0  green: every judged run/check passed (or was skipped)     -> "CI: green <sha>"
-#   1  red: at least one run/check failed, one "CI: red <workflow> <url>" line per failure
+#   1  red: at least one run/check failed, one "CI: red <workflow> <url>" line per failure,
+#      then the failure annotations of the failed jobs: "CI: note <job>[, <job>]: <message>"
 #   2  unverified: timeout, gh failing mid-watch, PR head lagging or moving, required
 #      workflow never registering, no run registering while workflows are active
 #      -> "CI: unverified -- <reason>"
@@ -68,6 +69,12 @@ done
 readonly _CI_RUNS_JQ='group_by([.workflowName, .event]) | map(max_by(.databaseId)) | sort_by(.databaseId) | .[] | "\(.databaseId)\t\(.workflowName)\t\(.event)\t\(.status)\t\(.conclusion)\t\(.url)"'
 # PR checks: one row per check with gh's own bucket (pass|fail|pending|skipping|cancel).
 readonly _CI_CHECKS_JQ='.[] | "\(.bucket)\t\(.workflow)\t\(.name)\t\(.link)"'
+
+# Failed jobs of a run: job id, name. The id of a job is also the id of its check run.
+readonly _CI_JOBS_JQ='.jobs[] | select(.conclusion != null and (.conclusion | test("^(success|skipped|neutral)$") | not)) | "\(.id)\t\(.name)"'
+# Failure annotations of a check run, one line each: control characters become a blank, and the
+# text ends at 300 characters. The runner gives its own messages the path `.github`: no place.
+readonly _CI_NOTES_JQ='.[] | select(.annotation_level == "failure" and ((.message // "") | test("[^[:space:]]"))) | (if (.path // ".github") == ".github" then "" else "\(.path):\(.start_line) " end) + (if (.title // "") == "" then "" else "\(.title): " end) + .message | gsub("[[:space:][:cntrl:]]+"; " ") | .[0:300]'
 
 # Virtual clock: every wait advances it by the requested seconds, deadlines compare against
 # it, and the real sleep can be shortened (CGW_CI_TEST_SLEEP=0 in tests) without changing
@@ -244,8 +251,61 @@ _ci_check_state() {
   esac
 }
 
+# _ci_red_notes -- print why the failed jobs failed, from their annotations: a job that GitHub
+# never started (a spending limit, a runner that is gone) has no log, only an annotation. Reads
+# the caller's red_refs, one entry per red line: "run:<run id>" or "job:<job id><TAB><name>".
+# Jobs with the same message share one line. Limits: 20 jobs, 10 messages, 5 names per message.
+# A failed read is a note on stderr: it never changes the verdict.
+_ci_red_notes() {
+  local ref jobs id name notes text rows="" count=0 line
+  [[ ${#red_refs[@]} -gt 0 ]] || return 0
+  for ref in "${red_refs[@]}"; do
+    if [[ "${ref}" == run:* ]]; then
+      jobs=$(gh api "repos/${ci_repo}/actions/runs/${ref#run:}/jobs?per_page=100" --jq "${_CI_JOBS_JQ}" \
+        2>>"${logfile}" </dev/null | tr -d '\r') || {
+        _ci_note "The failed jobs of run #${ref#run:} could not be read (see ${logfile})"
+        continue
+      }
+    else
+      jobs="${ref#job:}"
+    fi
+    while IFS=$'\t' read -r id name; do
+      [[ "${id}" =~ ^[0-9]+$ ]] || continue
+      count=$((count + 1))
+      if [[ ${count} -gt 20 ]]; then
+        _ci_note "Only the first 20 failed jobs were read"
+        break 2
+      fi
+      notes=$(gh api "repos/${ci_repo}/check-runs/${id}/annotations?per_page=50" --jq "${_CI_NOTES_JQ}" \
+        2>>"${logfile}" </dev/null | tr -d '\r') || {
+        _ci_note "The annotations of job ${name} could not be read (see ${logfile})"
+        continue
+      }
+      while IFS= read -r text; do
+        [[ -n "${text}" ]] && rows+="${name}"$'\t'"${text}"$'\n'
+      done <<<"${notes}"
+    done <<<"${jobs}"
+  done
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && _ci_out "${line}"
+  done < <(printf '%s' "${rows}" | awk -F'\t' '
+    ($2 SUBSEP $1) in seen { next }
+    { seen[$2, $1] = 1
+      if (!($2 in jobs)) { text[++n] = $2; jobs[$2] = $1 }
+      else if (names[$2] < 5) jobs[$2] = jobs[$2] ", " $1
+      names[$2]++ }
+    END {
+      for (i = 1; i <= n && i <= 10; i++) {
+        t = text[i]
+        printf "CI: note %s%s: %s\n", jobs[t], (names[t] > 5 ? " and " names[t] - 5 " more" : ""), t
+      }
+      if (n > 10) printf "CI: note %d more messages: open the run\n", n - 10
+    }')
+  return 0
+}
+
 # _ci_settle <section> <green-sha> <noun> <where> -- one verdict round over the rows the
-# caller just parsed into red_lines / pending / unknown_line (its locals, visible here
+# caller just parsed into red_lines / red_refs / pending / unknown_line (its locals, visible here
 # through bash's dynamic scoping, as are its timeout and poll). On a verdict it prints
 # the CI: line, closes the log section and returns 0 green, 1 red or 2 unverified; while
 # something is still pending and the deadline holds it notes the wait, sleeps one poll
@@ -254,6 +314,7 @@ _ci_settle() {
   local section="${1}" green_sha="${2}" noun="${3}" where="${4}" line
   if [[ ${#red_lines[@]} -gt 0 ]]; then
     for line in "${red_lines[@]}"; do _ci_out "${line}"; done
+    _ci_red_notes
     log_section_end "${section}" "${logfile}" "1" >&2
     return 1
   fi
@@ -342,7 +403,7 @@ _ci_branch_mode() {
   # (2) Watch: re-list until every judged run completed; the first red verdict stops.
   log_section_start "WATCH" "${logfile}" >&2
   local judged id name event status conclusion url state rc
-  local -a red_lines
+  local -a red_lines red_refs
   local pending unknown_line
   while :; do
     judged=$(_ci_judged "${rows}")
@@ -352,13 +413,17 @@ _ci_branch_mode() {
       return 2
     fi
     red_lines=()
+    red_refs=()
     pending=0
     unknown_line=""
     while IFS=$'\t' read -r id name event status conclusion url; do
       [[ -z "${id}" ]] && continue
       state=$(_ci_run_state "${status}" "${conclusion}")
       case "${state}" in
-        red) red_lines+=("CI: red ${name} ${url}") ;;
+        red)
+          red_lines+=("CI: red ${name} ${url}")
+          red_refs+=("run:${id}")
+          ;;
         pending) pending=$((pending + 1)) ;;
         unknown) [[ -z "${unknown_line}" ]] && unknown_line="run #${id} ${name} (${event}) concluded '${conclusion}'" ;;
       esac
@@ -487,17 +552,22 @@ _ci_pr_mode() {
   # (3) Poll until nothing is pending, re-reading the head each round (a push mid-wait
   # invalidates the verdict).
   local bucket workflow name link state pending rc
-  local -a red_lines
+  local -a red_lines red_refs
   local unknown_line
   while :; do
     red_lines=()
+    red_refs=()
     pending=0
     unknown_line=""
     while IFS=$'\t' read -r bucket workflow name link; do
       [[ -z "${bucket}" ]] && continue
       state=$(_ci_check_state "${bucket}")
       case "${state}" in
-        red) red_lines+=("CI: red ${workflow:-${name}} ${link}") ;;
+        red)
+          red_lines+=("CI: red ${workflow:-${name}} ${link}")
+          # A check of another app than Actions has no job link, and no note.
+          [[ "${link}" =~ /actions/runs/[0-9]+/job/([0-9]+) ]] && red_refs+=("job:${BASH_REMATCH[1]}"$'\t'"${name}")
+          ;;
         pending) pending=$((pending + 1)) ;;
         unknown) [[ -z "${unknown_line}" ]] && unknown_line="check '${name}' is in bucket '${bucket}'" ;;
       esac
@@ -561,6 +631,7 @@ main() {
         echo "Exit codes:"
         echo "  0  green           every judged run/check passed      -> CI: green <sha>"
         echo "  1  red             at least one failed                 -> CI: red <workflow> <url> (per failure)"
+        echo "                     then the reason from the failed jobs   -> CI: note <job>: <message>"
         echo "  2  unverified      timeout, gh failing, PR head lagging/moved, required workflow"
         echo "                     missing, nothing ran while workflows are active -> CI: unverified -- <reason>"
         echo "  3  not applicable  CGW_CI_VERIFY=0, no gh/auth, non-GitHub remote, no active workflow,"

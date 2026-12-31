@@ -234,6 +234,16 @@ if [[ "\$1" == "pr" && "\$2" == "view" ]]; then
   echo "\$val"
   exit 0
 fi
+if [[ "\$1" == "api" && "\$2" =~ /actions/runs/([0-9]+)/jobs ]]; then
+  v="MOCK_GH_RUN_\${BASH_REMATCH[1]}_JOBS"
+  [[ -n "\${!v:-}" ]] && printf '%b\n' "\${!v}"
+  exit \${MOCK_GH_JOBS_EXIT:-0}
+fi
+if [[ "\$1" == "api" && "\$2" =~ /check-runs/([0-9]+)/annotations ]]; then
+  v="MOCK_GH_JOB_\${BASH_REMATCH[1]}_NOTES"
+  [[ -n "\${!v:-}" ]] && printf '%b\n' "\${!v}"
+  exit \${MOCK_GH_NOTES_EXIT:-0}
+fi
 if [[ "\$1" == "api" ]]; then
   if [[ "\$*" == *"/contents/.github/workflows"* && -n "\${MOCK_GH_WORKFLOW_FILES:-}" ]]; then printf '%b\n' "\$MOCK_GH_WORKFLOW_FILES"; fi
   if [[ "\$*" == *"--jq .fork"* ]]; then echo "\${MOCK_GH_REPO_FORK:-false}"; fi

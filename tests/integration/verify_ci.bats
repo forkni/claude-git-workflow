@@ -589,7 +589,129 @@ _may_run() {
   [[ "${output}" == "CI: unverified -- could not read PR #99"* ]]
 }
 
+# ── CI: note lines (the annotations of the failed jobs) ───────────────────────
+
+BILLING='The job was not started because recent account payments have failed'
+
+@test "branch mode: a red run prints the annotations of its failed jobs, one line per message" {
+  install_mock_gh
+  export MOCK_GH_RUNS="${RUN_BP_OK}\n${RUN_DOCS_FAIL}"
+  export MOCK_GH_RUN_102_JOBS='901\tlint\n902\ttest (ubuntu)\n903\tgate'
+  export MOCK_GH_JOB_901_NOTES="${BILLING}"
+  export MOCK_GH_JOB_902_NOTES="${BILLING}"
+  export MOCK_GH_JOB_903_NOTES="${BILLING}\nsrc/a.py:12 F401 unused import"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[0]}" == "CI: red Docs Validation https://github.com/forkni/claude-git-workflow/actions/runs/102" ]
+  [ "${lines[1]}" == "CI: note lint, test (ubuntu), gate: ${BILLING}" ]
+  [ "${lines[2]}" == "CI: note gate: src/a.py:12 F401 unused import" ]
+  # Only the red run is looked up.
+  ! grep -q 'actions/runs/101/jobs' "${GH_LOG}"
+}
+
+@test "PR mode: a red check prints the annotations of its job, a check with no Actions link none" {
+  install_mock_gh
+  local pushed url='https://github.com/forkni/claude-git-workflow/actions/runs/201/job/911'
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_CHECKS_JSON="fail\tBranch Protection\tvalidate\t${url}\nfail\tExternal\tscan\thttps://ci.example.com/7\n${CHECK_DOCS_PASS}"
+  export MOCK_GH_JOB_911_NOTES='Process completed with exit code 1.'
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 1 ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[0]}" == "CI: red Branch Protection ${url}" ]
+  [ "${lines[1]}" == "CI: red External https://ci.example.com/7" ]
+  [ "${lines[2]}" == "CI: note validate: Process completed with exit code 1." ]
+  [ "$(grep -c '/annotations' "${GH_LOG}")" -eq 1 ]
+}
+
+@test "PR mode: an external check alone is red with no note" {
+  install_mock_gh
+  local pushed
+  pushed=$(_push_feature_head)
+  export MOCK_GH_PR_42_HEADREFOID="${pushed}"
+  export MOCK_GH_CHECKS_JSON='fail\tExternal\tscan\thttps://ci.example.com/7'
+  run --separate-stderr _run_verify_ci --pr 42
+  [ "${status}" -eq 1 ]
+  [ "${output}" == "CI: red External https://ci.example.com/7" ]
+}
+
+@test "a failed read of the jobs or the annotations keeps the red verdict: exit 1" {
+  install_mock_gh
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}"
+  export MOCK_GH_RUN_102_JOBS='901\tlint'
+  export MOCK_GH_JOBS_EXIT=1
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  [ "${output}" == "CI: red Docs Validation https://github.com/forkni/claude-git-workflow/actions/runs/102" ]
+  [[ "${stderr}" == *"The failed jobs of run #102 could not be read"* ]]
+  unset MOCK_GH_JOBS_EXIT
+  export MOCK_GH_NOTES_EXIT=1
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  [ "${output}" == "CI: red Docs Validation https://github.com/forkni/claude-git-workflow/actions/runs/102" ]
+  [[ "${stderr}" == *"The annotations of job lint could not be read"* ]]
+}
+
+@test "many failed jobs: at most 20 are read, 10 messages printed and 5 job names per message" {
+  install_mock_gh
+  local i jobs=""
+  for i in $(seq 1 25); do
+    jobs+="$((900 + i))\tjob${i}\n"
+    export "MOCK_GH_JOB_$((900 + i))_NOTES=same reason\nreason ${i}"
+  done
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}"
+  export MOCK_GH_RUN_102_JOBS="${jobs}"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  [ "$(grep -c '/annotations' "${GH_LOG}")" -eq 20 ]
+  [ "${#lines[@]}" -eq 12 ]
+  [ "${lines[1]}" == "CI: note job1, job2, job3, job4, job5 and 15 more: same reason" ]
+  [ "${lines[10]}" == "CI: note job9: reason 9" ]
+  [ "${lines[11]}" == "CI: note 11 more messages: open the run" ]
+  [[ "${stderr}" == *"Only the first 20 failed jobs were read"* ]]
+}
+
+@test "a green or an unverified verdict reads no job and no annotation" {
+  install_mock_gh
+  export MOCK_GH_RUNS="${RUN_BP_OK}"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 0 ]
+  export MOCK_GH_RUNS="${RUN_BP_BUSY}"
+  run --separate-stderr _run_verify_ci --branch development --timeout 0
+  [ "${status}" -eq 2 ]
+  ! grep -Eq '/jobs|/annotations' "${GH_LOG}"
+}
+
 # ── jq filters ────────────────────────────────────────────────────────────────
+
+# _filter <name> -- the jq filter of that constant in verify_ci.sh
+_filter() {
+  sed -n "s/^readonly ${1}='\(.*\)'$/\1/p" "${CGW_PROJECT_ROOT}/scripts/git/verify_ci.sh"
+}
+
+@test "_CI_JOBS_JQ keeps the jobs that failed" {
+  _require_jq
+  [ -n "$(_filter _CI_JOBS_JQ)" ]
+  _filter _CI_JOBS_JQ >"${MOCK_BIN_DIR}/f.jq"
+  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'{\"jobs\":[{\"id\":1,\"name\":\"a\",\"conclusion\":\"success\"},{\"id\":2,\"name\":\"b (x, y)\",\"conclusion\":\"failure\"},{\"id\":3,\"name\":\"c\",\"conclusion\":\"skipped\"},{\"id\":4,\"name\":\"d\",\"conclusion\":\"timed_out\"},{\"id\":5,\"name\":\"e\",\"conclusion\":null},{\"id\":6,\"name\":\"f\",\"conclusion\":\"cancelled\"}]}' | tr -d '\r'"
+  [ "${status}" -eq 0 ]
+  [ "${output}" == $'2\tb (x, y)\n4\td\n6\tf' ]
+}
+
+@test "_CI_NOTES_JQ keeps failures, on one line each, with the place only for a real file" {
+  _require_jq
+  [ -n "$(_filter _CI_NOTES_JQ)" ]
+  _filter _CI_NOTES_JQ >"${MOCK_BIN_DIR}/f.jq"
+  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' '${CGW_PROJECT_ROOT}/tests/fixtures/gh_annotations.json' | tr -d '\r'"
+  [ "${status}" -eq 0 ]
+  [ "${#lines[@]}" -eq 4 ]
+  [ "${lines[0]}" == "Process completed with exit code 1." ]
+  [ "${lines[1]}" == "src/a.py:12 Ruff (F401): os imported but unused" ]
+  [ "${lines[2]}" == "first line second line [31mred" ]
+  [ "${#lines[3]}" -eq 300 ]
+}
 
 @test "_CI_RUNS_JQ keeps the newest run per workflow+event, oldest id first" {
   _require_jq

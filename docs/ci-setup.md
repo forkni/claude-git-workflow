@@ -44,10 +44,10 @@ admin merge is then covered by the `push: [main]` run instead of a pre-merge che
 CGW doesn't stop at "push succeeded" — every push it performs (direct push, a merge's
 target push, a PR, or a tagged release) is followed by `scripts/git/verify_ci.sh`, which
 resolves the pushed commit from the remote, waits for the GitHub Actions runs it triggered to
-register and finish, and prints one verdict line:
+register and finish, and prints one verdict:
 
 ```bash
-./scripts/git/verify_ci.sh --branch development   # CI: green <sha> (0) / CI: red <workflow> <url> (1)
+./scripts/git/verify_ci.sh --branch development   # CI: green <sha> (0) / CI: red <workflow> <url>, CI: note <job>: <message> (1)
 ./scripts/git/verify_ci.sh --pr 42 --sha <sha>    # CI: unverified -- <reason> (2) / CI: not applicable (3)
 ```
 
