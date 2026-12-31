@@ -178,7 +178,7 @@ terminal state and prints the verdict as `CI:` lines on stdout. Act on its exit 
 | Exit | stdout | Meaning / action |
 |---|---|---|
 | `0` | `CI: green <sha>` | Done |
-| `1` | `CI: red <workflow> <url>`, then `CI: note <job>: <message>` | Read the notes: a job that did not start (spending limit, no runner) goes to the user. Else fix loop: diagnose, fix on the source branch, re-push through the wrappers, re-run; bounded by `CGW_CI_MAX_FIX_ROUNDS` |
+| `1` | `CI: red <workflow> <url>`, then `CI: note <job>: <message>` | Read the notes: a job that did not start because of a spending limit goes to the user. Else fix loop: diagnose, fix on the source branch, re-push through the wrappers, re-run; bounded by `CGW_CI_MAX_FIX_ROUNDS` |
 | `2` | `CI: unverified -- <reason>` | Report it as unverified, never as green (registration lag, timeout, PR head lagging or moved) |
 | `3` | `CI: not applicable (...)` / `CI: no workflow triggered` | Done (no gate for this push) |
 | `4` | `CI: usage error -- <reason>` | Not a CI result: fix the command (flag, or a `--sha` that is not a local commit) and run it again |

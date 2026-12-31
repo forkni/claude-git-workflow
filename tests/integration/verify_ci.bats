@@ -606,6 +606,8 @@ BILLING='The job was not started because recent account payments have failed'
   [ "${lines[0]}" == "CI: red Docs Validation https://github.com/forkni/claude-git-workflow/actions/runs/102" ]
   [ "${lines[1]}" == "CI: note lint, test (ubuntu), gate: ${BILLING}" ]
   [ "${lines[2]}" == "CI: note gate: src/a.py:12 F401 unused import" ]
+  grep -q 'repos/forkni/claude-git-workflow/actions/runs/102/jobs?per_page=100' "${GH_LOG}"
+  grep -q 'repos/forkni/claude-git-workflow/check-runs/903/annotations?per_page=100' "${GH_LOG}"
   # Only the red run is looked up.
   ! grep -q 'actions/runs/101/jobs' "${GH_LOG}"
 }
@@ -615,13 +617,13 @@ BILLING='The job was not started because recent account payments have failed'
   local pushed url='https://github.com/forkni/claude-git-workflow/actions/runs/201/job/911'
   pushed=$(_push_feature_head)
   export MOCK_GH_PR_42_HEADREFOID="${pushed}"
-  export MOCK_GH_CHECKS_JSON="fail\tBranch Protection\tvalidate\t${url}\nfail\tExternal\tscan\thttps://ci.example.com/7\n${CHECK_DOCS_PASS}"
+  export MOCK_GH_CHECKS_JSON="fail\tBranch Protection\tvalidate\t${url}\nfail\tscan\tscan\thttps://ci.example.com/7\n${CHECK_DOCS_PASS}"
   export MOCK_GH_JOB_911_NOTES='Process completed with exit code 1.'
   run --separate-stderr _run_verify_ci --pr 42
   [ "${status}" -eq 1 ]
   [ "${#lines[@]}" -eq 3 ]
   [ "${lines[0]}" == "CI: red Branch Protection ${url}" ]
-  [ "${lines[1]}" == "CI: red External https://ci.example.com/7" ]
+  [ "${lines[1]}" == "CI: red scan https://ci.example.com/7" ]
   [ "${lines[2]}" == "CI: note validate: Process completed with exit code 1." ]
   [ "$(grep -c '/annotations' "${GH_LOG}")" -eq 1 ]
 }
@@ -631,10 +633,10 @@ BILLING='The job was not started because recent account payments have failed'
   local pushed
   pushed=$(_push_feature_head)
   export MOCK_GH_PR_42_HEADREFOID="${pushed}"
-  export MOCK_GH_CHECKS_JSON='fail\tExternal\tscan\thttps://ci.example.com/7'
+  export MOCK_GH_CHECKS_JSON='fail\tscan\tscan\thttps://ci.example.com/7'
   run --separate-stderr _run_verify_ci --pr 42
   [ "${status}" -eq 1 ]
-  [ "${output}" == "CI: red External https://ci.example.com/7" ]
+  [ "${output}" == "CI: red scan https://ci.example.com/7" ]
 }
 
 @test "a failed read of the jobs or the annotations keeps the red verdict: exit 1" {
@@ -661,16 +663,52 @@ BILLING='The job was not started because recent account payments have failed'
     jobs+="$((900 + i))\tjob${i}\n"
     export "MOCK_GH_JOB_$((900 + i))_NOTES=same reason\nreason ${i}"
   done
-  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}"
-  export MOCK_GH_RUN_102_JOBS="${jobs}"
+  # A second red run after the one that reaches the limit: it is not read, and one line says so.
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}\n${RUN_DOCS_FAIL//102/103}"
+  export MOCK_GH_RUN_102_JOBS="${jobs}" MOCK_GH_RUN_103_JOBS="${jobs}"
   run --separate-stderr _run_verify_ci --branch development
   [ "${status}" -eq 1 ]
   [ "$(grep -c '/annotations' "${GH_LOG}")" -eq 20 ]
-  [ "${#lines[@]}" -eq 12 ]
-  [ "${lines[1]}" == "CI: note job1, job2, job3, job4, job5 and 15 more: same reason" ]
-  [ "${lines[10]}" == "CI: note job9: reason 9" ]
-  [ "${lines[11]}" == "CI: note 11 more messages: open the run" ]
-  [[ "${stderr}" == *"Only the first 20 failed jobs were read"* ]]
+  [ "${#lines[@]}" -eq 14 ]
+  [ "${lines[2]}" == "CI: note job1, job2, job3, job4, job5 and 15 more: same reason" ]
+  [ "${lines[11]}" == "CI: note job9: reason 9" ]
+  [ "${lines[12]}" == "CI: note (11 more messages: open the run)" ]
+  [ "${lines[13]}" == "CI: note (only the first 20 failed jobs were read)" ]
+  ! grep -q 'actions/runs/103/jobs' "${GH_LOG}"
+}
+
+@test "two red runs with the same job name and message print it one time" {
+  install_mock_gh
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}\n${RUN_DOCS_FAIL//102/103}"
+  export MOCK_GH_RUN_102_JOBS='901\tlint' MOCK_GH_RUN_103_JOBS='902\tlint'
+  export MOCK_GH_JOB_901_NOTES="${BILLING}" MOCK_GH_JOB_902_NOTES="${BILLING}"
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[2]}" == "CI: note lint: ${BILLING}" ]
+}
+
+@test "a read that times out ends the reading and keeps the red verdict" {
+  install_mock_gh
+  # A `timeout` whose limit is reached at once for the annotations; other calls go to the real one.
+  local real
+  real=$(command -v timeout) || skip "no timeout"
+  cat >"${MOCK_BIN_DIR}/timeout" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  --version) echo "timeout (GNU coreutils) 9.0" ;;
+  *annotations*) echo "\$*" >>"${MOCK_BIN_DIR}/timeout.log"; exit 124 ;;
+  *) exec "${real}" "\$@" ;;
+esac
+EOF
+  chmod +x "${MOCK_BIN_DIR}/timeout"
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}"
+  export MOCK_GH_RUN_102_JOBS='901\tlint\n902\ttest'
+  run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  [ "${output}" == "CI: red Docs Validation https://github.com/forkni/claude-git-workflow/actions/runs/102" ]
+  [ "$(wc -l <"${MOCK_BIN_DIR}/timeout.log")" -eq 1 ]
+  grep -q -- '-k 5 15 gh api --paginate' "${MOCK_BIN_DIR}/timeout.log"
 }
 
 @test "a green or an unverified verdict reads no job and no annotation" {
@@ -695,9 +733,9 @@ _filter() {
   _require_jq
   [ -n "$(_filter _CI_JOBS_JQ)" ]
   _filter _CI_JOBS_JQ >"${MOCK_BIN_DIR}/f.jq"
-  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'{\"jobs\":[{\"id\":1,\"name\":\"a\",\"conclusion\":\"success\"},{\"id\":2,\"name\":\"b (x, y)\",\"conclusion\":\"failure\"},{\"id\":3,\"name\":\"c\",\"conclusion\":\"skipped\"},{\"id\":4,\"name\":\"d\",\"conclusion\":\"timed_out\"},{\"id\":5,\"name\":\"e\",\"conclusion\":null},{\"id\":6,\"name\":\"f\",\"conclusion\":\"cancelled\"}]}' | tr -d '\r'"
+  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'{\"jobs\":[{\"id\":1,\"name\":\"a\",\"conclusion\":\"success\"},{\"id\":2,\"name\":\"b (x, y)\",\"conclusion\":\"failure\"},{\"id\":3,\"name\":\"c\",\"conclusion\":\"skipped\"},{\"id\":4,\"name\":\"d\\te\\nf\",\"conclusion\":\"timed_out\"},{\"id\":5,\"name\":\"e\",\"conclusion\":null},{\"id\":6,\"name\":\"f\",\"conclusion\":\"cancelled\"}]}' | tr -d '\r'"
   [ "${status}" -eq 0 ]
-  [ "${output}" == $'2\tb (x, y)\n4\td\n6\tf' ]
+  [ "${output}" == $'2\tb (x, y)\n4\td e f\n6\tf' ]
 }
 
 @test "_CI_NOTES_JQ keeps failures, on one line each, with the place only for a real file" {
@@ -706,11 +744,13 @@ _filter() {
   _filter _CI_NOTES_JQ >"${MOCK_BIN_DIR}/f.jq"
   run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' '${CGW_PROJECT_ROOT}/tests/fixtures/gh_annotations.json' | tr -d '\r'"
   [ "${status}" -eq 0 ]
-  [ "${#lines[@]}" -eq 4 ]
+  [ "${#lines[@]}" -eq 5 ]
   [ "${lines[0]}" == "Process completed with exit code 1." ]
   [ "${lines[1]}" == "src/a.py:12 Ruff (F401): os imported but unused" ]
   [ "${lines[2]}" == "first line second line [31mred" ]
-  [ "${#lines[3]}" -eq 300 ]
+  # Next line, line separator, C1 escape and bidi override: a line break to some readers.
+  [ "${lines[3]}" == "a CI: green b [31mc d" ]
+  [ "${#lines[4]}" -eq 300 ]
 }
 
 @test "_CI_RUNS_JQ keeps the newest run per workflow+event, oldest id first" {
@@ -736,6 +776,14 @@ _filter() {
   run bash -c "jq -r '${filter}' <<<'[{\"bucket\":\"pass\",\"workflow\":\"Branch Protection\",\"name\":\"validate\",\"link\":\"https://x/1\",\"state\":\"SUCCESS\"}]' | tr -d '\r'"
   [ "${status}" -eq 0 ]
   [ "${output}" == $'pass\tBranch Protection\tvalidate\thttps://x/1' ]
+}
+
+@test "_CI_CHECKS_JQ gives a check with no workflow its own name, so that the link stays" {
+  _require_jq
+  _filter _CI_CHECKS_JQ >"${MOCK_BIN_DIR}/f.jq"
+  run bash -c "jq -r -f '${MOCK_BIN_DIR}/f.jq' <<<'[{\"bucket\":\"fail\",\"workflow\":\"\",\"name\":\"Easy\\tCLA\",\"link\":\"https://x/1\"}]' | tr -d '\r'"
+  [ "${status}" -eq 0 ]
+  [ "${output}" == $'fail\tEasy CLA\tEasy CLA\thttps://x/1' ]
 }
 
 # ── Older libraries than the script (a half-applied tooling update) ───────────

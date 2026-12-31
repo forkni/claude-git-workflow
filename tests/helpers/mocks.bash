@@ -165,6 +165,11 @@ EOF
 #   - `gh api ...`      → exits $MOCK_GH_API_EXIT (default 0); a `.../contents/.github/workflows` call
 #                         first prints MOCK_GH_WORKFLOW_FILES (post-jq file names, one per line; default none);
 #                         a `--jq .fork` call prints MOCK_GH_REPO_FORK (default false)
+#   - `gh api .../actions/runs/<id>/jobs` → prints MOCK_GH_RUN_<id>_JOBS (printf '%b': post-jq TSV rows
+#                         `job id, name`); exits $MOCK_GH_JOBS_EXIT (default 0)
+#   - `gh api .../check-runs/<id>/annotations` → prints MOCK_GH_JOB_<id>_NOTES (printf '%b': post-jq
+#                         messages, one per line); exits $MOCK_GH_NOTES_EXIT (default 0). Both read
+#                         stdin to its end, as a gh that is given a pipe can do
 #   - `gh workflow list` with a `startswith("dynamic/")` filter → prints MOCK_GH_DYNAMIC_WORKFLOWS
 #                         (post-jq paths of GitHub-run workflows; default none)
 #   - `gh run list ...` → prints MOCK_GH_RUNS (printf '%b': post-jq TSV rows, `\n`-separated);
@@ -234,12 +239,14 @@ if [[ "\$1" == "pr" && "\$2" == "view" ]]; then
   echo "\$val"
   exit 0
 fi
-if [[ "\$1" == "api" && "\$2" =~ /actions/runs/([0-9]+)/jobs ]]; then
+if [[ "\$1" == "api" && "\$*" =~ /actions/runs/([0-9]+)/jobs ]]; then
+  cat >/dev/null
   v="MOCK_GH_RUN_\${BASH_REMATCH[1]}_JOBS"
   [[ -n "\${!v:-}" ]] && printf '%b\n' "\${!v}"
   exit \${MOCK_GH_JOBS_EXIT:-0}
 fi
-if [[ "\$1" == "api" && "\$2" =~ /check-runs/([0-9]+)/annotations ]]; then
+if [[ "\$1" == "api" && "\$*" =~ /check-runs/([0-9]+)/annotations ]]; then
+  cat >/dev/null
   v="MOCK_GH_JOB_\${BASH_REMATCH[1]}_NOTES"
   [[ -n "\${!v:-}" ]] && printf '%b\n' "\${!v}"
   exit \${MOCK_GH_NOTES_EXIT:-0}

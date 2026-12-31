@@ -127,8 +127,8 @@ the helper runs plain git, so no limit applies. `verify_ci.sh --timeout` (CI pol
 A push passing every local check can still turn up red once GitHub Actions runs —
 that's what `./scripts/git/verify_ci.sh` (SKILL.md Rule 6, [ci-verification.md](ci-verification.md))
 catches: exit `1` with a `CI: red <workflow> <url>` line per failed run, then `CI: note` lines with
-the annotations of the failed jobs. A note that says the job was not started (a spending limit, no
-runner) is not a code failure: report it to the user. This section is the fix-loop reference: map the failing `branch-protection.yml` job to a local repro command,
+the annotations of the failed jobs. A note that says the job was not started because of a spending
+limit is not a code failure: report it to the user. This section is the fix-loop reference: map the failing `branch-protection.yml` job to a local repro command,
 fix, then re-promote through the wrappers.
 
 **Read the failing steps only, not the whole log:**

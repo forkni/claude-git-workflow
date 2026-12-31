@@ -97,7 +97,7 @@ Every push performed through `/auto-git-workflow-cmd` (or via `push_validated.sh
 
 - The agent runs `./scripts/git/verify_ci.sh --branch <pushed branch>` (or `--pr <N> --sha <head>` after `create_pr.sh`), which waits for the GitHub Actions runs the push triggered to reach a terminal state.
 - Exit `0` (`CI: green`) or `3` (not applicable) completes the step.
-- Exit `1` (`CI: red <workflow> <url>`, then `CI: note <job>: <message>` with the annotations of the failed jobs): the agent reports a job that did not start (spending limit, no runner), else it inspects the failure logs, attempts a fix, re-commits, re-pushes, and re-runs the gate (up to `CGW_CI_MAX_FIX_ROUNDS=3`).
+- Exit `1` (`CI: red <workflow> <url>`, then `CI: note <job>: <message>` with the annotations of the failed jobs): the agent reports a job that did not start because of a spending limit, else it inspects the failure logs, attempts a fix, re-commits, re-pushes, and re-runs the gate (up to `CGW_CI_MAX_FIX_ROUNDS=3`).
 - Exit `2` (`CI: unverified`) is reported as unverified, never as green.
 - Exit `4` (`CI: usage error`) is not a CI result: the agent fixes the command and runs it again.
 - See [CI Setup](ci-setup.md#ci-verification-gate) for details.
