@@ -109,6 +109,10 @@ main() {
         echo "  CGW_TARGET_BRANCH       Default target branch"
         echo "  CGW_REMOTE              Remote name (default: origin)"
         echo ""
+        echo "Output:"
+        echo "  The last line for a created PR is 'NEXT: (1) CI gate: <command> (2) a review ...': the"
+        echo "  steps that usually follow. None of them is run."
+        echo ""
         echo "Prerequisites:"
         echo "  gh CLI installed and authenticated (gh auth login)"
         echo ""
@@ -524,7 +528,10 @@ ${branch_line}"
     echo "Full log: $logfile"
     if [[ -n "${pr_num}" ]]; then
       local gate="" review="a review of PR #${pr_num} before the merge"
-      [[ ${cross_repo} -eq 1 ]] && gate="CGW_REMOTE=${base_remote} "
+      # The PR's checks run in the base repo. An override from the environment is gone in the next call.
+      local gate_remote="${CGW_REMOTE}"
+      [[ ${cross_repo} -eq 1 ]] && gate_remote="${base_remote}"
+      [[ "${gate_remote}" == "origin" ]] || gate="CGW_REMOTE=$(printf '%q' "${gate_remote}") "
       gate+="./scripts/git/verify_ci.sh --pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}"
       if [[ "${CGW_CI_VERIFY:-1}" == "0" ]]; then
         echo "NEXT: (1) ${review}"

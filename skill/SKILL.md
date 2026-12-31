@@ -188,9 +188,11 @@ Its default timeout is 900s, longer than the Bash tool's 600s cap, so run it wit
 "complete" while the gate is pending, red or unverified. The fix loop, hard prohibitions and
 the manual fallback procedure are in [references/ci-verification.md](references/ci-verification.md).
 
-**The NEXT: line.** `create_pr.sh` and `merge_pr.sh` end with `NEXT: (1) <step> (2) <step> ...`. Run the
-CI gate yourself. Offer the other steps (a review, the sync, the clean-up, a deploy) to the user as
-one question, and run only what the user picks or has already asked for.
+**The NEXT: line.** For a created PR and after a completed merge, `create_pr.sh` and `merge_pr.sh` end
+with `NEXT: (1) <step> (2) <step> ...`. Run the CI gate yourself. Offer the other steps (a review, the
+sync, the clean-up, a deploy) to the user as one question, and run only what the user picks or has
+already asked for. A clean-up command only previews: add `--execute` when the user picks it. With no
+line (a failed step after the merge, a merge queue) there is nothing to offer, but Rule 6 still holds.
 
 ---
 

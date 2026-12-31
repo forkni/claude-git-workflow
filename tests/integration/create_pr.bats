@@ -384,6 +384,23 @@ _run_create_pr() {
   [ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) a review of PR #42 before the merge" ]
 }
 
+@test "NEXT: keeps a remote other than origin, and a log error does not fail the created PR" {
+  install_mock_gh
+  git -C "${TEST_REPO_DIR}" remote rename origin up 2>/dev/null
+  local real
+  real=$(command -v tee)
+  cat >"${MOCK_BIN_DIR}/tee" <<EOF
+#!/usr/bin/env bash
+in=\$(cat; echo x)
+printf '%s' "\${in%x}" | "${real}" "\$@"
+[[ "\${in}" != NEXT:* ]]
+EOF
+  chmod +x "${MOCK_BIN_DIR}/tee"
+  CGW_REMOTE=up run _run_create_pr
+  [ "${status}" -eq 0 ]
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=up ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
+}
+
 @test "no NEXT: line for a dry run or a PR that was not created" {
   install_mock_gh
   run _run_create_pr --dry-run
