@@ -528,11 +528,11 @@ ${branch_line}"
     echo "Full log: $logfile"
     if [[ -n "${pr_num}" ]]; then
       local gate="" review="a review of PR #${pr_num} before the merge"
-      # The PR's checks run in the base repo. Print the remote when the next call would use another
-      # one: an override from the environment is gone by then.
+      # The PR's checks run in the base repo. Print the remote unless the next call uses it both with
+      # and without this environment: an override can be gone by then, or still be there.
       local gate_remote="${CGW_REMOTE}"
       [[ ${cross_repo} -eq 1 ]] && gate_remote="${base_remote}"
-      [[ "${gate_remote}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] ||
+      [[ "${gate_remote}" == "${CGW_REMOTE}" && "${gate_remote}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] ||
         gate="CGW_REMOTE=$(printf '%q' "${gate_remote}") "
       gate+="./scripts/git/verify_ci.sh --pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}"
       if [[ "${CGW_CI_VERIFY:-1}" == "0" ]]; then

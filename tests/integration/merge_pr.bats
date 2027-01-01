@@ -403,6 +403,7 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   run _run_merge_pr 42
   [ "${status}" -eq 0 ]
   local next
+  [[ "${output}" != *"readonly"* && "${output}" != *": line "* ]] # no shell error on the way
   next=$(_next)
   [ "${next}" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh (4) deploy: ./deploy.sh then tell the team" ]
   _next_step "${next}" 2
@@ -426,6 +427,12 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   CGW_TARGET_BRANCH=main run _run_merge_pr 42
   [ "${status}" -eq 0 ]
   [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  # An override that stays (a shell profile, CI): the printed command would read development too.
+  _conf 'CGW_TARGET_BRANCH="main"'
+  CGW_TARGET_BRANCH=development run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
 }
 
 @test "NEXT: names no sync for a base branch in a worktree without the wrappers" {
@@ -440,7 +447,7 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   _add_wrappers "${TEST_TMPDIR}/base"
   run _run_merge_pr 42
   [ "${status}" -eq 0 ]
-  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) sync: (cd "*"/base && ./scripts/git/sync_branches.sh --branch main) (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh" ]]
+  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) sync: (cd "*"/base && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh" ]]
 }
 
 @test "NEXT: names no clean-up that would find nothing: a squash, or a branch checked out in the main worktree" {
@@ -490,7 +497,7 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   run bash -c "cd '${wt}' && SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${wt}' CGW_NON_INTERACTIVE=1 bash '${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh' 42 2>&1"
   [ "${status}" -eq 0 ]
   next=$(_next)
-  [[ "${next}" == "NEXT: (1) ${GATE} (2) sync: (cd ${main_dir} && ./scripts/git/sync_branches.sh --branch main) (3) clean up, after you leave this worktree: (cd ${main_dir} && ./scripts/git/worktree_manage.sh remove "*"/wt)" ]]
+  [[ "${next}" == "NEXT: (1) ${GATE} (2) sync: (cd ${main_dir} && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after you leave this worktree: (cd ${main_dir} && ./scripts/git/worktree_manage.sh remove "*"/wt)" ]]
   NEXT_CWD="${wt}" _next_step "${next}" 2
   [ "${status}" -eq 0 ]
   [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" == "${MERGE_SHA}" ]

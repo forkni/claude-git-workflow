@@ -128,26 +128,28 @@ _worktree_of() {
 #   command, is left out. With no step there is no line.
 _print_next() {
   local base="$1" head="$2" head_sha="$3" method="$4" logfile="$5"
-  local line="NEXT:" n=0 step remote="" synced=0 qbase cur main_wt base_wt head_wt cmd
+  local line="NEXT:" n=0 step named_remote remote="" synced=0 qbase cur main_wt base_wt head_wt cmd
   local -a steps=()
   qbase=$(printf '%q' "${base}")
-  # An override from the environment is gone in the next call: print it.
-  [[ "${CGW_REMOTE}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] ||
-    remote="CGW_REMOTE=$(printf '%q' "${CGW_REMOTE}") "
+  # An override from the environment can be gone in the next call: print it.
+  named_remote="CGW_REMOTE=$(printf '%q' "${CGW_REMOTE}") "
+  [[ "${CGW_REMOTE}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] || remote="${named_remote}"
   cur=$(git rev-parse --show-toplevel 2>/dev/null)
   main_wt=$(cgw_main_worktree_root)
 
   [[ "${CGW_CI_VERIFY:-1}" == "0" ]] || steps+=("CI gate: ${remote}./scripts/git/verify_ci.sh --branch ${qbase}")
 
   if git show-ref --verify --quiet "refs/heads/${base}"; then
-    cmd="${remote}./scripts/git/sync_branches.sh --branch ${qbase}"
+    cmd="./scripts/git/sync_branches.sh --branch ${qbase}"
     base_wt=$(_worktree_of "${base}")
     if [[ -z "${base_wt}" || "${base_wt}" -ef "${cur}" ]]; then
+      cmd="${remote}${cmd}"
       synced=1
     elif [[ -f "${base_wt}/scripts/git/sync_branches.sh" ]]; then
       # Git checks a branch out in one worktree only, so the sync must run there. A worktree
-      # does not always have the wrappers: many repos git-ignore them.
-      cmd="(cd $(printf '%q' "${base_wt}") && ${cmd})"
+      # does not always have the wrappers: many repos git-ignore them. It can also have its own
+      # .cgw.conf with another remote, so the remote is always named here.
+      cmd="(cd $(printf '%q' "${base_wt}") && ${named_remote}${cmd})"
       synced=1
     fi
     [[ ${synced} -eq 1 ]] && steps+=("sync: ${cmd}")
@@ -168,10 +170,12 @@ _print_next() {
         steps+=("clean up: ${cmd}")
       fi
     elif [[ -z "${head_wt}" && ${synced} -eq 1 && "${method}" == "merge" &&
+      "${base}" == "${CGW_TARGET_BRANCH:-}" &&
       "${base}" == "$(cgw_config_value_without_env CGW_TARGET_BRANCH)" ]]; then
       # branch_cleanup.sh lists what is merged into the local target branch: it needs the sync, and
-      # finds nothing after a squash or a rebase, or while the branch is checked out. Never print
-      # it with another CGW_TARGET_BRANCH: that takes the protection from the real target branch.
+      # finds nothing after a squash or a rebase, or while the branch is checked out. The base must
+      # be the target with and without the environment: with another CGW_TARGET_BRANCH, the
+      # clean-up does not protect the real target branch and can delete it.
       steps+=("clean up, after the sync: ./scripts/git/branch_cleanup.sh")
     fi
   fi

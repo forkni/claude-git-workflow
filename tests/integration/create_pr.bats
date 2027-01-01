@@ -379,6 +379,7 @@ _run_create_pr() {
   run _run_create_pr
   [ "${status}" -eq 0 ]
   [ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: ./scripts/git/verify_ci.sh --pr 42 --sha ${pushed} (2) a review of PR #42 before the merge" ]
+  [[ "${output}" != *"readonly"* && "${output}" != *": line "* ]] # no shell error on the way
   CGW_CI_VERIFY=0 run _run_create_pr
   [ "${status}" -eq 0 ]
   [ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) a review of PR #42 before the merge" ]
@@ -531,6 +532,11 @@ _add_fake_upstream() {
   run _run_create_pr --base-remote origin
   [ "${status}" -eq 0 ]
   grep -q -- "--repo forkni/claude-git-workflow" "${MOCK_BIN_DIR}/gh.log"
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=origin ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
+  # The fork comes from an environment that can still be there for the next call.
+  rm "${TEST_REPO_DIR}/.cgw.conf"
+  CGW_REMOTE=fork run _run_create_pr --base-remote origin
+  [ "${status}" -eq 0 ]
   [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=origin ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
 }
 

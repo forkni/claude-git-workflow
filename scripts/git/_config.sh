@@ -270,9 +270,9 @@ cgw_config_registry() { printf '%s\n' "${_CGW_REGISTRY}"; }
 
 # cgw_config_value_without_env <name> -- the value of a CGW_* setting for a call with no CGW_* in
 #   its environment: from .cgw.conf, else the default. A script that prints a command for later
-#   use compares with this, because an override of the current call is gone by then.
+#   use compares with this, because an override of the current call can be gone by then.
 cgw_config_value_without_env() (
-  unset "${!CGW_@}"
+  unset "${!CGW_@}" 2>/dev/null # a readonly list of _common.sh stays; the others are unset
   # shellcheck source=/dev/null
   source "${SCRIPT_DIR}/_config.sh" >/dev/null 2>&1
   printf '%s\n' "${!1:-}"
