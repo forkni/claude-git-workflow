@@ -372,6 +372,48 @@ _run_create_pr() {
   [[ "${output}" == *"Head SHA: ${pushed}"* ]]
 }
 
+@test "the last line names the next steps: the CI gate and a review" {
+  install_mock_gh
+  local pushed
+  pushed=$(git -C "${TEST_REMOTE_DIR}" rev-parse refs/heads/development)
+  run _run_create_pr
+  [ "${status}" -eq 0 ]
+  [ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: ./scripts/git/verify_ci.sh --pr 42 --sha ${pushed} (2) a review of PR #42 before the merge" ]
+  [[ "${output}" != *"readonly"* && "${output}" != *": line "* ]] # no shell error on the way
+  CGW_CI_VERIFY=0 run _run_create_pr
+  [ "${status}" -eq 0 ]
+  [ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) a review of PR #42 before the merge" ]
+}
+
+@test "NEXT: keeps a remote other than origin, and a log error does not fail the created PR" {
+  install_mock_gh
+  git -C "${TEST_REPO_DIR}" remote rename origin up 2>/dev/null
+  local real
+  real=$(command -v tee)
+  cat >"${MOCK_BIN_DIR}/tee" <<EOF
+#!/usr/bin/env bash
+in=\$(cat; echo x)
+printf '%s' "\${in%x}" | "${real}" "\$@"
+[[ "\${in}" != NEXT:* ]]
+EOF
+  chmod +x "${MOCK_BIN_DIR}/tee"
+  CGW_REMOTE=up run _run_create_pr
+  [ "${status}" -eq 0 ]
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=up ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
+}
+
+@test "no NEXT: line for a dry run or a PR that was not created" {
+  install_mock_gh
+  run _run_create_pr --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+  export MOCK_GH_PR_EXIT=1
+  install_mock_gh
+  run _run_create_pr
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"NEXT:"* ]]
+}
+
 @test "PR number is still reported when gh's URL line ends in a carriage return" {
   install_mock_gh
   export MOCK_GH_CREATE_OUTPUT='https://github.com/owner/repo/pull/42\r'
@@ -387,6 +429,7 @@ _run_create_pr() {
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"PR number:"* ]]
   [[ "${output}" == *"Could not parse the PR number"* ]]
+  [[ "${output}" != *"NEXT:"* ]]
 }
 
 # ── Explicit --repo (fork/upstream default-resolution bug) ──────────────────
@@ -477,6 +520,24 @@ _add_fake_upstream() {
   run _run_create_pr --base-remote upstream
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"CI gate: CGW_REMOTE=upstream ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=upstream ./scripts/git/verify_ci.sh --pr 42 --sha "*" (2) a review of PR #42 before the merge" ]]
+}
+
+@test "cross-repo: the NEXT: gate names origin when .cgw.conf names the fork" {
+  install_mock_gh
+  _add_fake_upstream "https://github.com/fork-owner/claude-git-workflow.git"
+  git -C "${TEST_REPO_DIR}" remote rename upstream fork 2>/dev/null
+  git -C "${TEST_REPO_DIR}" push --quiet fork development
+  echo 'CGW_REMOTE="fork"' >"${TEST_REPO_DIR}/.cgw.conf"
+  run _run_create_pr --base-remote origin
+  [ "${status}" -eq 0 ]
+  grep -q -- "--repo forkni/claude-git-workflow" "${MOCK_BIN_DIR}/gh.log"
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=origin ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
+  # The fork comes from an environment that can still be there for the next call.
+  rm "${TEST_REPO_DIR}/.cgw.conf"
+  CGW_REMOTE=fork run _run_create_pr --base-remote origin
+  [ "${status}" -eq 0 ]
+  [[ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) CI gate: CGW_REMOTE=origin ./scripts/git/verify_ci.sh --pr 42 --sha "* ]]
 }
 
 @test "cross-repo: --dry-run preview shows the base repo and the qualified head" {

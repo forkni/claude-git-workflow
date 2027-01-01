@@ -250,6 +250,7 @@ CGW_PR_CHECKS_POLL_SECONDS|5|int|fill|conf
 CGW_PR_HEAD_SYNC_SECONDS|60|int|fill|conf
 CGW_PR_CHECKS_APPEAR_SECONDS|90|int|fill|conf
 CGW_PR_CHECKS_WATCH_SECONDS|1800|int|fill|conf
+CGW_NEXT_AFTER_MERGE||str|fill|conf
 CGW_LOCK_RETRY_ATTEMPTS|3|int|fill|conf
 CGW_LOCK_RETRY_DELAY|1|int|fill|conf
 CGW_NET_TIMEOUT|600|int|fill|conf
@@ -266,6 +267,16 @@ CGW_CI_MAX_FIX_ROUNDS|3|int|fill|conf
 CGW_CI_REQUIRED_WORKFLOWS||str|fill|conf'
 # Prints the table (builtins only -- _config.sh is sourced by every script).
 cgw_config_registry() { printf '%s\n' "${_CGW_REGISTRY}"; }
+
+# cgw_config_value_without_env <name> -- the value of a CGW_* setting for a call with no CGW_* in
+#   its environment: from .cgw.conf, else the default. A script that prints a command for later
+#   use compares with this, because an override of the current call can be gone by then.
+cgw_config_value_without_env() (
+  unset "${!CGW_@}" 2>/dev/null # a readonly list of _common.sh stays; the others are unset
+  # shellcheck source=/dev/null
+  source "${SCRIPT_DIR}/_config.sh" >/dev/null 2>&1
+  printf '%s\n' "${!1:-}"
+)
 
 # Apply every registry default (computed settings are handled further down),
 # then validate by kind: a bad int, bool or enum value warns and resets to its

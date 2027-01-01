@@ -361,6 +361,244 @@ _setup_remote_merge() {
   git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature-a
 }
 
+# ── NEXT: line ────────────────────────────────────────────────────────────────
+
+# _next -- the last line of the output
+_next() { printf '%s' "${lines[${#lines[@]} - 1]}"; }
+
+# _next_step <line> <n> [args] -- run the command of step <n> of a NEXT: line as printed, with more
+# args, from the test repo; the scripts come from this checkout
+_next_step() {
+  local cmd
+  cmd=$(sed -E "s/^.*\(${2}\) [^:]*: //; s/ \([0-9]+\) .*$//" <<<"${1}")
+  cmd="${cmd//.\/scripts\/git/bash \"${CGW_PROJECT_ROOT}/scripts/git}"
+  cmd="${cmd//.sh/.sh\"}"
+  [[ "${cmd}" == "("*")" ]] && cmd="${cmd%)} ${3:-})" || cmd+=" ${3:-}"
+  run env -u SCRIPT_DIR -u PROJECT_ROOT CGW_NON_INTERACTIVE=1 bash -c "cd '${NEXT_CWD:-${TEST_REPO_DIR}}' && ${cmd}"
+}
+
+# _conf <line>... -- the .cgw.conf of the test repo: what a call without overrides reads
+_conf() { printf '%s\n' "$@" >"${TEST_REPO_DIR}/.cgw.conf"; }
+
+# _setup_next -- a merged PR 42 (feature-a into main), with main as the configured target branch
+_setup_next() {
+  _setup_remote_merge
+  printf '%s\n' .cgw.conf logs/ scripts/git/ >>"${TEST_REPO_DIR}/.git/info/exclude" # as configure.sh does
+  _conf 'CGW_TARGET_BRANCH="main"'
+}
+
+# _add_wrappers <worktree> -- the files that a printed `cd` step looks for (_next_step runs the real ones)
+_add_wrappers() {
+  mkdir -p "$1/scripts/git"
+  touch "$1/scripts/git/sync_branches.sh" "$1/scripts/git/worktree_manage.sh"
+}
+
+GATE="CI gate: ./scripts/git/verify_ci.sh --branch main"
+SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
+
+@test "NEXT: names the CI gate, the sync, the clean-up and the step of the repo, and they work" {
+  install_mock_gh
+  _setup_next
+  export CGW_NEXT_AFTER_MERGE=$'deploy: ./deploy.sh\nthen tell the team'
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  local next
+  [[ "${output}" != *"readonly"* && "${output}" != *": line "* ]] # no shell error on the way
+  next=$(_next)
+  [ "${next}" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh (4) deploy: ./deploy.sh then tell the team" ]
+  _next_step "${next}" 2
+  [ "${status}" -eq 0 ]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" == "${MERGE_SHA}" ]
+  _next_step "${next}" 3 --execute
+  [ "${status}" -eq 0 ]
+  run ! git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature-a
+}
+
+@test "NEXT: names no branch clean-up when the PR's base is not the configured target branch" {
+  install_mock_gh
+  _setup_next
+  # With CGW_TARGET_BRANCH=main, branch_cleanup.sh would list development too: it is merged into main.
+  _conf 'CGW_TARGET_BRANCH="development"'
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42" # the mock would report PR 42 as merged already
+  # An override of this call only: the printed command would read development again.
+  CGW_TARGET_BRANCH=main run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  # An override that stays (a shell profile, CI): the printed command would read development too.
+  _conf 'CGW_TARGET_BRANCH="main"'
+  CGW_TARGET_BRANCH=development run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+}
+
+@test "NEXT: names no sync for a base branch in a worktree without the wrappers" {
+  install_mock_gh
+  _setup_next
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" worktree add --quiet "${TEST_TMPDIR}/base" main
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE}" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  _add_wrappers "${TEST_TMPDIR}/base"
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) sync: (cd "*"/base && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh" ]]
+}
+
+@test "NEXT: names no clean-up that would find nothing: a squash, or a branch checked out in the main worktree" {
+  install_mock_gh
+  _setup_next
+  run _run_merge_pr 42 --squash --allow-non-merge
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42" # the mock would report PR 42 as merged already
+  git -C "${TEST_REPO_DIR}" checkout --quiet feature-a
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+}
+
+@test "NEXT: names the worktree that has the merged branch, quoted for the shell" {
+  install_mock_gh
+  _setup_next
+  git -C "${TEST_REPO_DIR}" worktree add --quiet "${TEST_TMPDIR}/wt feature-a" feature-a
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  local next
+  next=$(_next)
+  [[ "${next}" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up: ./scripts/git/worktree_manage.sh remove "*"/wt\\ feature-a" ]]
+  _next_step "${next}" 3 --execute
+  [ "${status}" -eq 0 ]
+  [ ! -d "${TEST_TMPDIR}/wt feature-a" ]
+}
+
+@test "NEXT: a worktree whose folder is gone is pruned, not removed" {
+  install_mock_gh
+  _setup_next
+  git -C "${TEST_REPO_DIR}" worktree add --quiet "${TEST_TMPDIR}/wt" feature-a
+  mv "${TEST_TMPDIR}/wt" "${TEST_TMPDIR}/moved"
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up: ./scripts/git/worktree_manage.sh prune" ]
+}
+
+@test "NEXT: from the PR's own worktree, the sync and the removal run in the main worktree" {
+  install_mock_gh
+  _setup_next
+  local wt="${TEST_TMPDIR}/wt" main_dir next
+  git -C "${TEST_REPO_DIR}" worktree add --quiet "${wt}" feature-a
+  main_dir=$(git -C "${wt}" worktree list --porcelain | sed -n '1s/^worktree //p')
+  _add_wrappers "${TEST_REPO_DIR}"
+  run bash -c "cd '${wt}' && SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${wt}' CGW_NON_INTERACTIVE=1 bash '${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh' 42 2>&1"
+  [ "${status}" -eq 0 ]
+  next=$(_next)
+  [[ "${next}" == "NEXT: (1) ${GATE} (2) sync: (cd ${main_dir} && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after you leave this worktree: (cd ${main_dir} && ./scripts/git/worktree_manage.sh remove "*"/wt)" ]]
+  NEXT_CWD="${wt}" _next_step "${next}" 2
+  [ "${status}" -eq 0 ]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" == "${MERGE_SHA}" ]
+  _next_step "${next}" 3 --execute
+  [ "${status}" -eq 0 ]
+  [ ! -d "${wt}" ]
+}
+
+@test "NEXT: names no clean-up when the local branch is gone, is protected, or is not the merged head" {
+  install_mock_gh
+  _setup_next
+  CGW_PROTECTED_BRANCHES="main feature-a" run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42" # the mock would report PR 42 as merged already
+  run _run_merge_pr 42 --delete-branch
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+  # A local branch of the same name with another tip: a fork PR, or commits the merge lacks.
+  git -C "${TEST_REPO_DIR}" branch --quiet feature-a main
+  export MOCK_GH_PR_ISCROSSREPOSITORY=true
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC}" ]
+}
+
+@test "NEXT: leaves out the CI gate when it is off, and the sync when there is no local base branch" {
+  install_mock_gh
+  _setup_next
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" branch --quiet -D main
+  export CGW_CI_VERIFY=0 CGW_NEXT_AFTER_MERGE="deploy: ./deploy.sh"
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [ "$(_next)" == "NEXT: (1) deploy: ./deploy.sh" ]
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  unset CGW_NEXT_AFTER_MERGE
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+}
+
+@test "NEXT: keeps a remote other than origin, and quotes the base branch" {
+  install_mock_gh
+  _setup_next
+  git -C "${TEST_REPO_DIR}" remote rename origin up 2>/dev/null
+  git -C "${TEST_REPO_DIR}" branch --quiet 'rel;x' main
+  git -C "${TEST_REPO_DIR}" push --quiet up 'rel;x'
+  export MOCK_GH_PR_42_BASEREFNAME='rel;x'
+  CGW_REMOTE=up run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "$(_next)" == "NEXT: (1) CI gate: CGW_REMOTE=up ./scripts/git/verify_ci.sh --branch rel\\;x (2) sync: CGW_REMOTE=up ./scripts/git/sync_branches.sh --branch rel\\;x" ]]
+}
+
+@test "NEXT: names the remote only when the next call would use another one" {
+  install_mock_gh
+  _setup_next
+  # A fork checkout: .cgw.conf names the fork, and this call merges in origin.
+  _conf 'CGW_TARGET_BRANCH="main"' 'CGW_REMOTE="fork"'
+  CGW_REMOTE=origin run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "$(_next)" == "NEXT: (1) CI gate: CGW_REMOTE=origin ./scripts/git/verify_ci.sh --branch main (2) sync: CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main "* ]]
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  git -C "${TEST_REPO_DIR}" remote rename origin fork 2>/dev/null
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) ${SYNC} "* ]]
+}
+
+@test "a NEXT: line that cannot be logged does not turn the merge into a failure" {
+  install_mock_gh
+  local real
+  real=$(command -v tee)
+  cat >"${MOCK_BIN_DIR}/tee" <<EOF
+#!/usr/bin/env bash
+in=\$(cat; echo x)
+printf '%s' "\${in%x}" | "${real}" "\$@"
+[[ "\${in}" != NEXT:* ]]
+EOF
+  chmod +x "${MOCK_BIN_DIR}/tee"
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "$(_next)" == "NEXT: (1) "* ]]
+}
+
+@test "no NEXT: line for a dry run, a pending merge, or a step that failed after the merge" {
+  install_mock_gh
+  run _run_merge_pr 42 --dry-run
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+  MOCK_GH_POSTMERGE_STATE=OPEN run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+  rm -f "${MOCK_BIN_DIR}/merged.42"
+  export MOCK_GH_API_EXIT=1
+  run _run_merge_pr 42 --delete-branch
+  [ "${status}" -ne 0 ]
+  [[ "${output}" != *"NEXT:"* ]]
+}
+
 # ── pre-merge recovery point ──────────────────────────────────────────────────
 
 @test "a pre-merge backup tag is created at the base branch tip before merging" {
