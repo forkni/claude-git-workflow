@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.30.0 (2027-01-01)
+
+> Changes since `v0.29.1`
+
+### New Features
+
+- **`create_pr.sh` and `merge_pr.sh` name the next steps**: for a created PR and after a completed merge, the last line is now `NEXT: (1) <step> (2) <step> ...`. After a new PR, it names the CI gate and a review. After a merge, it names the CI gate, the sync of the base branch and the clean-up, each as a command that works as printed. A step that does not apply is left out, and there is no line after a dry run, a failure or a merge that is still pending. The scripts run none of the steps. SKILL.md tells the agent to run the CI gate itself and to offer the other steps to the user as one question.
+- **New setting `CGW_NEXT_AFTER_MERGE`**: a step that only one repo needs after a merge, such as `deploy: ./deploy.sh`. `merge_pr.sh` prints it as the last step of its `NEXT:` line. The default is empty.
+- **`verify_ci.sh` prints why the failed jobs failed**: after the `CI: red` lines, a red verdict now has `CI: note <job>[, <job>]: <message>` lines with the failure annotations of the failed jobs. A job that GitHub never started, for example because of a spending limit, has no log, so this is where its reason shows. At most 20 failed jobs are read and 10 messages printed, 300 characters each. The exit codes do not change, and a failed read of the annotations leaves the verdict as it is.
+
+### Fixes
+
+- **`sync_downstream.sh` finds its temporary path in every Windows spelling**: the script refuses to push a sync commit that records its temporary worktree path. When `TEMP` was a short (8.3) path, such as `C:/Users/RUNNER~1/...`, it did not recognise the path that `configure.sh` had written, and pushed the commit with exit `0`. It now looks for the random name of the temporary folder, which is in every spelling.
+- **`verify_ci.sh --pr` keeps the URL of a red check from another app**: for a check that does not come from GitHub Actions, the `CI: red` line had no URL.
+
 ## v0.29.1 (2026-12-23)
 
 > Changes since `v0.29.0`
