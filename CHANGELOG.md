@@ -6,12 +6,19 @@
 
 ### New Features
 
-- **`create_pr.sh` and `merge_pr.sh` name the next steps**: for a created PR and after a completed merge, the last line is now `NEXT: (1) <step> (2) <step> ...`. After a new PR, it names the CI gate and a review. After a merge, it names the CI gate, the sync of the base branch and the clean-up, each as a command to run from the root of the repo. The clean-up commands only preview: add `--execute` to apply them. A step that does not apply is left out, and there is no line after a dry run, a failure or a merge that is still pending. The scripts run none of the steps. SKILL.md tells the agent to run the CI gate itself and to offer the other steps to the user as one question.
+- **`create_pr.sh` and `merge_pr.sh` name the next steps**: for a created PR and after a completed merge, the last line is now `NEXT: (1) <step> (2) <step> ...`. After a new PR, it names the CI gate and a review. After a merge, it names the CI gate, the sync of the base branch and the clean-up of the PR's own branch or worktree. Each command works as printed from the folder that the script was called from, also a subfolder or a linked worktree without `scripts/git`. The clean-up commands only preview: add `--execute` after the last argument to apply them. A step that does not apply is left out, and there is no line after a dry run, a failure or a merge that is still pending. The scripts run none of the steps. SKILL.md tells the agent to run the CI gate itself and to offer the other steps to the user as one question.
 - **New setting `CGW_NEXT_AFTER_MERGE`**: a step that only one repo needs after a merge, such as `deploy: ./deploy.sh`. `merge_pr.sh` prints it as the last step of its `NEXT:` line. The default is empty.
+- **`branch_cleanup.sh --branch <name>` takes one branch**: of the merged local branches, it deletes only this one. Without the option it takes all of them, as before. When the branch is not merged, is protected or is checked out, it deletes nothing and exits `0`.
 - **`verify_ci.sh` prints why the failed jobs failed**: after the `CI: red` lines, a red verdict now has `CI: note <job>[, <job>]: <message>` lines with the failure annotations of the failed GitHub Actions jobs, if they have any. A job that GitHub never started, for example because of a spending limit, has no log, so this is where its reason shows. At most 20 failed jobs are read and 10 messages printed, 300 characters each. The exit codes do not change, and a failed read of the annotations leaves the verdict as it is. SKILL.md tells the agent to read these lines first, and to stop and report to the user, with no fix loop, when a job did not start because of payments or a spending limit.
+
+### Behaviour changes
+
+- **`branch_cleanup.sh --execute` exits `1` when a branch cannot be deleted**: before, it printed `[FAIL]` and exited `0`.
+- **The guardrail names the clean-up of one branch**: the message that blocks `git branch -D` named `branch_cleanup.sh --execute`, which deletes every merged local branch. It now names `--branch <name> --execute`.
 
 ### Fixes
 
+- **`branch_cleanup.sh` deletes each branch that it lists**: it used `git branch -d`, which refuses a branch that is merged into the target but not into the current branch. It now checks the merge into the target itself.
 - **`sync_downstream.sh` finds its temporary path in every Windows spelling**: the script refuses to push a sync commit that records its temporary worktree path. When `TEMP` was a short (8.3) path, such as `C:/Users/RUNNER~1/...`, it did not recognise the path that `configure.sh` had written, and pushed the commit with exit `0`. It now looks for the random name of the temporary folder, which is in every spelling.
 - **`verify_ci.sh --pr` keeps the URL of a red check from another app**: for a check that does not come from GitHub Actions, the `CI: red` line had no URL.
 
