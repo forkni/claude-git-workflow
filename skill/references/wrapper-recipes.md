@@ -115,7 +115,7 @@ For `CGW_MERGE_MODE="pr"`:
 ./scripts/git/create_pr.sh --base-remote upstream --source up/fix-x --target main  # fork -> upstream
 ```
 
-Creates a GitHub PR from source → target via `gh` CLI. Requires `gh auth login`. Before you run it, print the full title and body in your reply and get the user's approval of that text; an approval asked for before the text was shown does not count. Reviewers and workflows see the PR as soon as it opens, so pass a written body at creation with `--body-file` (or `--body`) rather than following up with `gh pr edit`: the PR would otherwise open with the generated commit list. It prints `PR number: N` and `Head SHA: <sha>` — Rule 6 applies here too.
+Creates a GitHub PR from source → target via `gh` CLI. Requires `gh auth login`. Before you run it, print the full title and body in your reply and get the user's approval of that text; an approval asked for before the text was shown does not count. Reviewers and workflows see the PR as soon as it opens, so pass a written body at creation with `--body-file` (or `--body`) rather than following up with `gh pr edit`: the PR would otherwise open with the generated commit list. It prints `PR number: N` and `Head SHA: <sha>` — Rule 6 applies here too. Its last line is `NEXT:` (SKILL.md → *The NEXT: line*).
 Run `./scripts/git/verify_ci.sh --pr N --sha <sha>` with those two values. The script waits for the PR's head to equal that SHA before judging its checks (`gh pr checks` has no SHA and would otherwise report the previous head), per ci-verification.md → *PR mode*.
 
 Always passes `gh` an explicit `--repo <owner>/<repo>` resolved from the base remote's own URL (`--base-remote`, else `CGW_REMOTE`) — bare `gh pr create` resolves its own target repo and, when `CGW_REMOTE` is a fork, defaults to the fork's parent/upstream repo instead. If `CGW_REMOTE`'s URL can't be resolved to a `github.com` owner/repo, the script aborts rather than falling back to gh's own resolution. If this script ever fails or is unavailable, do not drop to raw `gh pr create` without `--repo`: it silently targets the wrong repo on a fork remote.
@@ -133,7 +133,7 @@ Only when the user asks (`CGW_MERGE_MODE="pr"`):
 ./scripts/git/merge_pr.sh 42 --squash --allow-non-merge   # flattens the PR; needs the explicit ack
 ```
 
-Merges with `--merge` so the feature stays one revertable unit (`rollback_merge.sh --revert --target <merge-sha>`, printed on success). `--squash`/`--rebase` are refused non-interactively without `--allow-non-merge`. Refuses a PR that isn't OPEN. For stacked PRs, `--retarget <M>` (repeatable) is validated before anything is merged (M's base must be this PR's head), then run after the merge and before any `--delete-branch`; the head branch is never deleted by default. Passes the same explicit `--repo` as `create_pr.sh`. Do not merge a PR without the user's go.
+Merges with `--merge` so the feature stays one revertable unit (`rollback_merge.sh --revert --target <merge-sha>`, printed on success). `--squash`/`--rebase` are refused non-interactively without `--allow-non-merge`. Refuses a PR that isn't OPEN. For stacked PRs, `--retarget <M>` (repeatable) is validated before anything is merged (M's base must be this PR's head), then run after the merge and before any `--delete-branch`; the head branch is never deleted by default. Passes the same explicit `--repo` as `create_pr.sh`. Do not merge a PR without the user's go. After the merge, act on the `NEXT:` line as SKILL.md → *The NEXT: line* says.
 
 ## Syncing with remote
 
@@ -284,6 +284,9 @@ every upstream hunk, keep local. Blob hashes and memory of which side is newer d
 
 # Execute: delete merged local branches:
 ./scripts/git/branch_cleanup.sh --execute
+
+# Execute: delete one branch only, if it is merged:
+./scripts/git/branch_cleanup.sh --branch feat/x --execute
 
 # Also prune stale remote-tracking refs:
 ./scripts/git/branch_cleanup.sh --execute --remote

@@ -152,6 +152,8 @@ Set `CGW_MERGE_MODE="pr"` in `.cgw.conf` to use PRs by default.
 ./scripts/git/merge_pr.sh 42 --squash --allow-non-merge   # flattens the PR; explicit ack required
 ```
 
+For a created PR and after a completed merge, the last line is `NEXT:` with the steps that usually follow: the CI gate and a review after a new PR; the CI gate, the sync and the clean-up of the PR's own branch that apply after a merge. Set `CGW_NEXT_AFTER_MERGE` in `.cgw.conf` to add a step of your repo, such as a deploy. The scripts only print the steps.
+
 `--retarget` is for stacked PRs in repos that don't auto-delete merged branches: it is validated
 before the merge (PR 43's base must be PR 42's head) and run right after it. The head branch is
 never deleted unless you pass `--delete-branch`, which also deletes the local branch of that
@@ -185,7 +187,7 @@ calls `check_lint.sh --ref <rev> [--base <rev> | --unpushed]`, which you can als
 
 **Post-Push CI Verification Gate:**
 
-Every push is followed by `verify_ci.sh`, which waits for the GitHub Actions runs the push triggered and prints one verdict line (`CGW_CI_VERIFY=0` disables it):
+Every push is followed by `verify_ci.sh`, which waits for the GitHub Actions runs the push triggered and prints one verdict; a red one also gives the annotations of the failed jobs (`CGW_CI_VERIFY=0` disables it):
 
 ```bash
 ./scripts/git/verify_ci.sh --branch development        # exit 0 green, 1 red, 2 unverified, 3 not applicable, 4 usage error
@@ -322,6 +324,7 @@ Read-only and offline: it never fetches or changes anything, so ahead/behind use
 ```bash
 ./scripts/git/branch_cleanup.sh                              # dry-run preview (safe default)
 ./scripts/git/branch_cleanup.sh --execute                    # delete merged local branches
+./scripts/git/branch_cleanup.sh --branch feat/x --execute    # delete only feat/x, if merged
 ./scripts/git/branch_cleanup.sh --execute --remote           # also prune stale remote-tracking refs
 ./scripts/git/branch_cleanup.sh --tags --execute             # also remove old backup tags
 ./scripts/git/branch_cleanup.sh --tags --older-than 30 --execute   # only backup tags older than 30 days
@@ -420,7 +423,7 @@ worktree whose folder a process names on its command line (on Windows, for examp
 Claude session started with `--add-dir=<folder>`). A worktree with no commits of its own counts
 as merged. With `--execute` it removes each one through the `remove` code path, then deletes
 its branch with `git branch -d` (never `-D`: a refusal prints `[WARN] branch <b> kept`). It
-never deletes a protected branch (the source, target and default branch, `main`, `master` and
+never deletes a protected branch (the source, target and default branch, `main`, `master`, `development`, `develop` and
 `CGW_PROTECTED_BRANCHES`). A changed file includes a skip-worktree or assume-unchanged file
 whose content differs from HEAD, because `git worktree remove` would delete it silently. It
 prints one line per worktree and exits 1 when any selected removal failed.

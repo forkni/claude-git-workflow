@@ -571,6 +571,10 @@ CGW_CI_REQUIRED_WORKFLOWS=""
 # otherwise makes the watch wait with no end). 0 = no limit.
 # CGW_PR_CHECKS_WATCH_SECONDS=1800
 #
+# A step that this repo needs after a merge, such as a deploy. merge_pr.sh only prints it, as
+# the last step of its NEXT: line. Empty = no such step (default).
+# CGW_NEXT_AFTER_MERGE=""
+#
 # ── Windows pathspec case sensitivity & reflog provenance ────────────────────
 # Case-insensitive pathspecs on Windows (aligns Git with NTFS semantics).
 # Set to 0 to preserve strict case sensitivity on Windows.

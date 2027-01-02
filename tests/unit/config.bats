@@ -689,6 +689,18 @@ EOF
 
 # ── PROJECT_ROOT detection ────────────────────────────────────────────────────
 
+@test "cgw_config_value_without_env reads the value for a caller with errexit" {
+  run bash -c "
+    cd '${TEST_REPO_DIR}' && export SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' CGW_REMOTE=up
+    source \"\${SCRIPT_DIR}/_common.sh\"
+    shopt -s inherit_errexit
+    set -e
+    value=\$(cgw_config_value_without_env CGW_REMOTE)
+    echo \"value=\${value}\""
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"value=origin"* ]]
+}
+
 @test "PROJECT_ROOT is set to a non-empty value" {
   result=$(_source_config)
   project_root=$(echo "${result}" | grep "^PROJECT_ROOT=" | cut -d= -f2-)

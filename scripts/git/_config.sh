@@ -250,6 +250,7 @@ CGW_PR_CHECKS_POLL_SECONDS|5|int|fill|conf
 CGW_PR_HEAD_SYNC_SECONDS|60|int|fill|conf
 CGW_PR_CHECKS_APPEAR_SECONDS|90|int|fill|conf
 CGW_PR_CHECKS_WATCH_SECONDS|1800|int|fill|conf
+CGW_NEXT_AFTER_MERGE||str|fill|conf
 CGW_LOCK_RETRY_ATTEMPTS|3|int|fill|conf
 CGW_LOCK_RETRY_DELAY|1|int|fill|conf
 CGW_NET_TIMEOUT|600|int|fill|conf
@@ -266,6 +267,35 @@ CGW_CI_MAX_FIX_ROUNDS|3|int|fill|conf
 CGW_CI_REQUIRED_WORKFLOWS||str|fill|conf'
 # Prints the table (builtins only -- _config.sh is sourced by every script).
 cgw_config_registry() { printf '%s\n' "${_CGW_REGISTRY}"; }
+
+# cgw_config_value_without_env <name> -- the value of a CGW_* setting for a call with no CGW_* in
+#   its environment: from .cgw.conf, else the default. A script that prints a command for later
+#   use compares with this, because an override of the current call can be gone by then.
+cgw_config_value_without_env() (
+  set +e                        # a caller with errexit would end this at the first status 1 below
+  unset "${!CGW_@}" 2>/dev/null # a readonly list of _common.sh stays; the others are unset
+  # shellcheck source=/dev/null
+  source "${SCRIPT_DIR}/_config.sh" >/dev/null 2>&1
+  printf '%s\n' "${!1:-}"
+)
+
+# cgw_printed_call <caller dir> <root> <prefix> <script> [args] -- a command line that runs a script
+#   of scripts/git in the checkout <root>, for the user to run later from <caller dir>, the directory
+#   that they called the current script from. <prefix> (such as "CGW_REMOTE=up ") and <args> are
+#   quoted by the caller. scripts/git is not in each linked worktree: then it names this script's
+#   own folder. Its files are not executable in a clone on Linux or macOS: then it adds bash.
+cgw_printed_call() {
+  local caller="$1" root="$2" prefix="$3" script="$4" args="${5:-}"
+  local cmd="./scripts/git/${script}" file="${root}/scripts/git/${script}"
+  if [[ ! -f "${file}" ]]; then
+    file="${SCRIPT_DIR}/${script}"
+    cmd=$(printf '%q' "${file}")
+  fi
+  [[ -x "${file}" ]] || cmd="bash ${cmd}"
+  cmd="${prefix}${cmd}${args:+ ${args}}"
+  [[ "${caller}" -ef "${root}" ]] || cmd="(cd $(printf '%q' "${root}") && ${cmd})"
+  printf '%s\n' "${cmd}"
+}
 
 # Apply every registry default (computed settings are handled further down),
 # then validate by kind: a bad int, bool or enum value warns and resets to its

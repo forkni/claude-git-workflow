@@ -176,7 +176,7 @@ _cgw_guardrail_check_invocation() {
   if [[ ${padded} =~ git[[:space:]]+branch[[:space:]] ]] &&
     [[ ${padded} =~ [[:space:]]-[A-Za-z]*D[A-Za-z]*[[:space:]] ]]; then
     _cgw_guardrail_verdict 'git branch -D' \
-      'Use ./scripts/git/branch_cleanup.sh --execute to prune merged branches, or confirm with the user before force-deleting an unmerged branch.'
+      'Use ./scripts/git/branch_cleanup.sh --branch <name> --execute to delete that branch if it is merged, or confirm with the user before force-deleting an unmerged branch.'
     return 1
   fi
 

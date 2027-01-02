@@ -341,7 +341,7 @@ conflict-free if untouched).
 | `--target <branch>` | Override target (base) branch for this invocation |
 | `--base-remote <name>` | Remote of the repo that receives the PR (default: `CGW_REMOTE`). A remote that resolves to a different repo makes a cross-repo PR: `--head <head-owner>:<branch>`, target branch checked on `<name>`, and a `CI gate:` line for `verify_ci.sh`. No config variable: pass it on each call |
 
-Requires `gh` CLI authenticated (`gh auth login`). Checks ahead/behind status, then opens a PR. The body reaches `gh` on stdin (`--body-file -`), so long bodies hit no command-line limit; `--dry-run` prints the body that would be sent.
+Requires `gh` CLI authenticated (`gh auth login`). Checks ahead/behind status, then opens a PR. The last line is `NEXT: (1) CI gate: <command> (2) a review of PR #N before the merge` (no CI gate when `CGW_CI_VERIFY=0`). The body reaches `gh` on stdin (`--body-file -`), so long bodies hit no command-line limit; `--dry-run` prints the body that would be sent.
 
 Passes `gh` an explicit `--repo <owner>/<repo>` resolved from the base remote's own `github.com` URL (`--base-remote`, else `CGW_REMOTE`; checks `pushurl` first, then `url`). Without this, `gh pr create` resolves its own target repo and — when `CGW_REMOTE` is a fork — defaults to the fork's parent/upstream repo instead of `CGW_REMOTE` itself. Aborts with an error if the remote isn't a recognizable `github.com` URL, rather than falling back to gh's own (unsafe) resolution.
 
@@ -421,6 +421,7 @@ Global flags: `--non-interactive`, `--dry-run`, `--help`. No TTY implies `--non-
 ```bash
 ./scripts/git/branch_cleanup.sh                          # dry-run preview (safe default)
 ./scripts/git/branch_cleanup.sh --execute                # delete merged local branches
+./scripts/git/branch_cleanup.sh --branch feat/x --execute  # delete only feat/x, if merged
 ./scripts/git/branch_cleanup.sh --execute --remote       # also prune stale remote-tracking refs
 ./scripts/git/branch_cleanup.sh --tags --execute         # also remove old backup tags
 ./scripts/git/branch_cleanup.sh --tags --older-than 30 --execute   # only backup tags older than 30 days
@@ -431,12 +432,13 @@ Global flags: `--non-interactive`, `--dry-run`, `--help`. No TTY implies `--non-
 | *(no flags)* | Dry-run — shows what would be deleted (safe default) |
 | `--dry-run` | Preview only — explicit form of the default |
 | `--execute` | Actually perform deletions (remote pruning also needs `--remote`) |
+| `--branch <name>` | Of the merged local branches, take only this one. Not merged, protected or checked out: nothing is deleted, exit `0`. No such target branch here: exit `1` |
 | `--remote` | Prune stale remote-tracking refs (`git remote prune`) |
 | `--tags` | Remove old `pre-merge-*`, `pre-cherry-pick-*`, `pre-docs-merge-*`, `pre-bisect-*`, `pre-rebase-*`, `pre-undo-commit-*`, `pre-recover-*` backup tags |
 | `--older-than <N>` | With `--tags`: only remove backup tags older than N days (default: 30). Does not affect branches |
 | `--non-interactive` | Skip confirmation prompts |
 
-Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, the repo's `${CGW_REMOTE}/HEAD` default branch, `CGW_SOURCE_BRANCH`, `CGW_PROTECTED_BRANCHES`, the current branch, and any branch checked out in another worktree.
+Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, `development`, `develop`, the repo's `${CGW_REMOTE}/HEAD` default branch, `CGW_SOURCE_BRANCH`, `CGW_PROTECTED_BRANCHES`, the current branch, and any branch checked out in another worktree.
 
 ---
 
@@ -619,7 +621,7 @@ Refuses (exit `1`) a branch whose PRs are all merged or closed: `gh pr list --he
 `CGW_REMOTE` repo and in the `origin` and `upstream` repos (a fork's PR lives upstream), kept to PRs whose head is
 the `CGW_REMOTE` repo. When the newest is MERGED or CLOSED and none is OPEN, it prints
 `PR <n> was merged at <time>: push to a new branch from <base> and open a new PR (--allow-closed-pr pushes anyway)`.
-An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, default, protected) and a
+An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, `development`, `develop`, default, protected) and a
 non-github.com remote. gh missing or failing prints one warning and pushes. `--dry-run` reports the refusal, runs
 the other checks, and exits `1`.
 Adds `--set-upstream` only when the branch has no upstream yet; an existing upstream is never changed (a notice
@@ -738,7 +740,7 @@ Wraps `git switch`. Uncommitted tracked changes are listed and carried over; the
 | `--dry-run` | Validate and print the `gh` commands without merging |
 | `--non-interactive` | Accept all defaults, no prompts |
 
-Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit `--repo` resolved from `CGW_REMOTE`'s URL (like `create_pr.sh`) and aborts if it can't. Refuses a PR that isn't OPEN. `gh pr checks` carries no commit SHA, so right after a push it can report the *previous* head's green checks or "no checks reported": the gate therefore refuses a PR head that lags the pushed branch, refuses a recent head with no checks unless `--wait-checks`, refuses any head that still has no checks when the repo has an active workflow that runs on pull requests (its YAML mentions `pull_request`; an unreadable YAML or workflow list also refuses), merging "as no CI" only when none does, and pins the merge to the verified commit (`gh pr merge --match-head-commit`). After pushing, use `--wait-checks`. On success prints the merge SHA and the undo command `rollback_merge.sh --revert --target <sha>`.
+Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit `--repo` resolved from `CGW_REMOTE`'s URL (like `create_pr.sh`) and aborts if it can't. Refuses a PR that isn't OPEN. `gh pr checks` carries no commit SHA, so right after a push it can report the *previous* head's green checks or "no checks reported": the gate therefore refuses a PR head that lags the pushed branch, refuses a recent head with no checks unless `--wait-checks`, refuses any head that still has no checks when the repo has an active workflow that runs on pull requests (its YAML mentions `pull_request`; an unreadable YAML or workflow list also refuses), merging "as no CI" only when none does, and pins the merge to the verified commit (`gh pr merge --match-head-commit`). After pushing, use `--wait-checks`. On success prints the merge SHA and the undo command `rollback_merge.sh --revert --target <sha>`. After a completed merge the last line is `NEXT:` with the steps that apply: the CI gate and the sync of the base branch, the clean-up of the PR's own local branch (`branch_cleanup.sh --branch <head>`) or its worktree, and the text of `CGW_NEXT_AFTER_MERGE`. Each command works as printed from the directory of the call, also in a subfolder or in a linked worktree without `scripts/git`. The script runs none of them. Both clean-up commands preview by default, and the removal of a worktree keeps its branch. No clean-up is named when the command would find nothing: after `--squash`/`--rebase`, while the main worktree has the branch checked out, or when the PR's base is not the configured `CGW_TARGET_BRANCH`. No sync is named when the base branch is checked out in a worktree without `scripts/git`. There is no line after a failed later step or a merge that is still pending (merge queue).
 
 **`verify_ci.sh`** — Post-push CI gate: wait for the runs a push triggered and print one verdict
 
@@ -758,7 +760,7 @@ Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit
 | `--poll <s>` | Override `CGW_CI_POLL_INTERVAL` for this call |
 | `--non-interactive` | Accepted for uniformity; the script never prompts |
 
-Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run; `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)` (also at once, with no registration wait, when no active workflow runs on a push to the branch and the branch has no open PR); `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, all must register; `--branch` judges only these, `--pr` still judges every check on the PR). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
+Exit `0` = `CI: green <sha>`; `1` = `CI: red <workflow> <url>` per failed run, then `CI: note <job>[, <job>]: <message>` per failure annotation of the failed jobs (at most 20 jobs and 10 messages; none for a check of another app than GitHub Actions); `2` = `CI: unverified -- <reason>` (registration lag, timeout, required workflow missing, PR head lagging/moved, `gh` failure); `3` = `CI: not applicable (...)` / `CI: no workflow triggered (...)` (also at once, with no registration wait, when no active workflow runs on a push to the branch and the branch has no open PR); `4` = `CI: usage error -- <reason>` (bad or missing flag, or a `--sha` that does not resolve locally; `gh` is not called). stdout carries only the `CI:` line(s); progress goes to stderr and `logs/verify_ci_*.log`. Reads `CGW_CI_VERIFY`, `CGW_CI_TIMEOUT_SECONDS`, `CGW_CI_POLL_INTERVAL` and `CGW_CI_REQUIRED_WORKFLOWS` (comma-separated; when set, all must register; `--branch` judges only these, `--pr` still judges every check on the PR). Requires `gh` authenticated and a `github.com` remote (`--repo` resolved from `CGW_REMOTE`'s URL). The default timeout exceeds the Bash tool's 600s cap: run it in the background or pass `--timeout`.
 
 **`md_toc.sh`** — Generate/insert a Markdown Table of Contents
 
@@ -831,6 +833,7 @@ Computes GitHub-compatible heading slugs locally (offline port of `gh-md-toc` �
 | `CGW_MARKDOWNLINT_ARGS=<args>` | Arguments passed to markdown lint tool |
 | `CGW_MARKDOWNLINT_FIX_ARGS=<args>` | Arguments for markdown auto-fix (default: `--fix`) |
 | `CGW_MARKDOWNLINT_NPX_FALLBACK=0` | Disable the `npx --yes markdownlint-cli2` fallback when no markdownlint binary is on `PATH` (default: `1` = enabled; auto-disabled if Node < 20 lacks RegExp `v` flag support) |
+| `CGW_NEXT_AFTER_MERGE=<text>` | A step that this repo needs after a merge, such as a deploy; `merge_pr.sh` prints it in its `NEXT:` line and never runs it |
 | `CGW_CI_VERIFY=0` | Disable the post-push CI gate (`verify_ci.sh` exits `3`; default: `1`) |
 | `CGW_CI_TIMEOUT_SECONDS=<n>` | Max seconds `verify_ci.sh` waits for runs to finish (default: `900`; per-call `--timeout`) |
 | `CGW_CI_POLL_INTERVAL=<n>` | Seconds between `verify_ci.sh` refreshes while watching (default: `15`; per-call `--poll`) |

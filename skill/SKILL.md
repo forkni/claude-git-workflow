@@ -173,12 +173,12 @@ CI gate, which is one command:
 ```
 
 It resolves the pushed SHA from the remote, waits for the runs to register, watches them to a
-terminal state and prints one `CI:` line on stdout. Act on its exit code:
+terminal state and prints the verdict as `CI:` lines on stdout. Act on its exit code:
 
 | Exit | stdout | Meaning / action |
 |---|---|---|
 | `0` | `CI: green <sha>` | Done |
-| `1` | `CI: red <workflow> <url>` | Fix loop: diagnose, fix on the source branch, re-push through the wrappers, re-run; bounded by `CGW_CI_MAX_FIX_ROUNDS` |
+| `1` | `CI: red <workflow> <url>`, then `CI: note <job>: <message>` | Read the notes: a job that did not start because of a spending limit goes to the user. Else fix loop: diagnose, fix on the source branch, re-push through the wrappers, re-run; bounded by `CGW_CI_MAX_FIX_ROUNDS` |
 | `2` | `CI: unverified -- <reason>` | Report it as unverified, never as green (registration lag, timeout, PR head lagging or moved) |
 | `3` | `CI: not applicable (...)` / `CI: no workflow triggered` | Done (no gate for this push) |
 | `4` | `CI: usage error -- <reason>` | Not a CI result: fix the command (flag, or a `--sha` that is not a local commit) and run it again |
@@ -187,6 +187,15 @@ Its default timeout is 900s, longer than the Bash tool's 600s cap, so run it wit
 `run_in_background: true` (or pass `--timeout`). Never report a push/merge/promotion
 "complete" while the gate is pending, red or unverified. The fix loop, hard prohibitions and
 the manual fallback procedure are in [references/ci-verification.md](references/ci-verification.md).
+
+**The NEXT: line.** For a created PR and after a completed merge, `create_pr.sh` and `merge_pr.sh` end
+with `NEXT: (1) <step> (2) <step> ...`. Run the CI gate yourself. Offer the other steps (a review, the
+sync, the clean-up, a deploy) to the user as one question, and run only what the user picks or has
+already asked for. The clean-up takes only the PR's own branch or worktree: name it in the question.
+Its command only previews: add `--execute` after its last argument (inside the
+parentheses of a `(cd ... && ...)` step) when the user picks it. Never drop its `--branch`, because
+without it `branch_cleanup.sh` deletes every merged local branch. With no
+line (a failed step after the merge, a merge queue) there is nothing to offer, but Rule 6 still holds.
 
 ---
 
