@@ -183,15 +183,16 @@ _sync_one() {
   fi
 
   # configure.sh writes absolute paths of the folder it runs in (the guardrail command in
-  # .agents/hooks.json). A repo that tracks such a file would get this temporary path.
-  local top f content
+  # .agents/hooks.json). A repo that tracks such a file would get this temporary path. Look for
+  # the random name mktemp made: on Windows one folder has several spellings (/tmp/..., the 8.3
+  # C:/Users/RUNNER~1/... from cygpath, the long path from git), and that name is in all of them.
+  local f content
   local -a leaked=()
-  top="$(git -C "${wt}" rev-parse --show-toplevel)"
   while IFS= read -r f; do
     # Read the file whole first: grep -q stops at the first match, and under pipefail the
     # SIGPIPE that git show then gets would make a leak look like no match.
     content="$(git -C "${wt}" show "HEAD:${f}" 2>/dev/null)"
-    grep -qF -e "${top}" -e "${wt}" <<<"${content}" && leaked+=("${f}")
+    grep -qF -e "${_TMP##*/}" <<<"${content}" && leaked+=("${f}")
   done < <(git -C "${wt}" diff --name-only "origin/${base}..HEAD")
   if [[ ${#leaked[@]} -gt 0 ]]; then
     err "${target}: the sync commit records the temporary worktree path in: ${leaked[*]}"

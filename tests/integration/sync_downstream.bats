@@ -114,6 +114,27 @@ _downstream() {
   [[ "${output}" == *"worktree remove --force"*"branch -D chore/sync-cgw-v9.9.9"* ]]
 }
 
+# GitHub's Windows runner has TEMP=C:\Users\RUNNER~1\..., and cygpath keeps that 8.3 name, while
+# git prints the long one. The mocks give that pair of spellings on every system.
+@test "the temporary path is found in a file that spells it another way than git does" {
+  git -C "${TEST_REPO_DIR}" rm --quiet .gitignore
+  git -C "${TEST_REPO_DIR}" commit --quiet -m "chore: track everything"
+  git -C "${TEST_REPO_DIR}" push --quiet origin main
+
+  mkdir "${TEST_TMPDIR}/runneradmin"
+  printf '#!/usr/bin/env bash\necho MINGW64_NT-10.0\n' >"${MOCK_BIN_DIR}/uname"
+  cat >"${MOCK_BIN_DIR}/cygpath" <<'EOF'
+#!/usr/bin/env bash
+echo "${2/runneradmin/RUNNER~1}"
+EOF
+  chmod +x "${MOCK_BIN_DIR}/uname" "${MOCK_BIN_DIR}/cygpath"
+
+  TMPDIR="${TEST_TMPDIR}/runneradmin" run _downstream --ref v9.9.9 "${TEST_REPO_DIR}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"records the temporary worktree path in: .agents/hooks.json"* ]]
+  [ -z "$(git -C "${TEST_REMOTE_DIR}" for-each-ref refs/heads/chore)" ]
+}
+
 @test "usage errors exit 2 and change nothing" {
   run _downstream
   [ "${status}" -eq 2 ]
