@@ -39,7 +39,7 @@
 #   --non-interactive  Accept all defaults, no prompts
 #   -h, --help         Show help
 # Output: the last line after a merge is "NEXT: (1) <step> (2) <step> ...": the CI gate and the
-#   sync of the base branch, the clean-up of the merged local branch, and the step that
+#   sync of the base branch, the clean-up of the PR's own local branch, and the step that
 #   CGW_NEXT_AFTER_MERGE names. The script runs none of them.
 # Returns:
 #   0 on success (or dry-run preview), 1 on failure
@@ -58,7 +58,7 @@ source "${SCRIPT_DIR}/_common.sh"
 # workflow reader would make CI look absent. Refuse instead.
 _NEEDS=(_cgw_gnu_timeout_available cgw_active_workflows cgw_branch_is_protected
   cgw_config_value_without_env cgw_confirm cgw_create_backup_tag cgw_is_tree_clean
-  cgw_main_worktree_root cgw_net_git cgw_pr_view cgw_remote_owner_repo
+  cgw_main_worktree_root cgw_net_git cgw_pr_view cgw_printed_call cgw_remote_owner_repo
   cgw_require_gh cgw_set_non_interactive cgw_tree_dirty_paths cgw_workflow_may_run_on_pr)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
@@ -122,12 +122,12 @@ _worktree_of() {
     $0 == b { print path; exit }'
 }
 
-# _print_next <base-branch> <head-branch> <merged-head-sha> <method> <logfile> -- the NEXT: line: the
-#   steps that usually follow a merge, for the reader to choose from. Each command must work as
-#   printed, from the current directory; a step that does not apply, or for which there is no such
-#   command, is left out. With no step there is no line.
+# _print_next <base-branch> <head-branch> <merged-head-sha> <method> <logfile> <caller-dir> -- the
+#   NEXT: line: the steps that usually follow a merge, for the reader to choose from. Each command
+#   must work as printed, from the directory that the user called this script from; a step that does
+#   not apply, or for which there is no such command, is left out. With no step there is no line.
 _print_next() {
-  local base="$1" head="$2" head_sha="$3" method="$4" logfile="$5"
+  local base="$1" head="$2" head_sha="$3" method="$4" logfile="$5" caller="$6"
   local line="NEXT:" n=0 step named_remote remote="" synced=0 qbase cur main_wt base_wt head_wt cmd
   local -a steps=()
   qbase=$(printf '%q' "${base}")
@@ -137,19 +137,18 @@ _print_next() {
   cur=$(git rev-parse --show-toplevel 2>/dev/null)
   main_wt=$(cgw_main_worktree_root)
 
-  [[ "${CGW_CI_VERIFY:-1}" == "0" ]] || steps+=("CI gate: ${remote}./scripts/git/verify_ci.sh --branch ${qbase}")
+  [[ "${CGW_CI_VERIFY:-1}" == "0" ]] || steps+=("CI gate: $(cgw_printed_call "${caller}" "${PROJECT_ROOT}" "${remote}" verify_ci.sh "--branch ${qbase}")")
 
   if git show-ref --verify --quiet "refs/heads/${base}"; then
-    cmd="./scripts/git/sync_branches.sh --branch ${qbase}"
     base_wt=$(_worktree_of "${base}")
     if [[ -z "${base_wt}" || "${base_wt}" -ef "${cur}" ]]; then
-      cmd="${remote}${cmd}"
+      cmd=$(cgw_printed_call "${caller}" "${PROJECT_ROOT}" "${remote}" sync_branches.sh "--branch ${qbase}")
       synced=1
     elif [[ -f "${base_wt}/scripts/git/sync_branches.sh" ]]; then
       # Git checks a branch out in one worktree only, so the sync must run there. A worktree
       # does not always have the wrappers: many repos git-ignore them. It can also have its own
       # .cgw.conf with another remote, so the remote is always named here.
-      cmd="(cd $(printf '%q' "${base_wt}") && ${named_remote}${cmd})"
+      cmd=$(cgw_printed_call "${caller}" "${base_wt}" "${named_remote}" sync_branches.sh "--branch ${qbase}")
       synced=1
     fi
     [[ ${synced} -eq 1 ]] && steps+=("sync: ${cmd}")
@@ -160,23 +159,23 @@ _print_next() {
     [[ "$(git rev-parse --verify --quiet "refs/heads/${head}^{commit}")" == "${head_sha}" ]]; then
     head_wt=$(_worktree_of "${head}")
     if [[ -n "${head_wt}" && "${head_wt}" != "${main_wt}" ]]; then
-      cmd="./scripts/git/worktree_manage.sh remove $(printf '%q' "${head_wt}")"
+      cmd="remove $(printf '%q' "${head_wt}")"
       if [[ ! -d "${head_wt}" ]]; then
-        steps+=("clean up: ./scripts/git/worktree_manage.sh prune")
+        steps+=("clean up: $(cgw_printed_call "${caller}" "${PROJECT_ROOT}" "" worktree_manage.sh prune)")
       elif [[ "${head_wt}" -ef "${cur}" ]]; then
         [[ -f "${main_wt}/scripts/git/worktree_manage.sh" ]] &&
-          steps+=("clean up, after you leave this worktree: (cd $(printf '%q' "${main_wt}") && ${cmd})")
+          steps+=("clean up, after you leave this worktree: $(cgw_printed_call "${caller}" "${main_wt}" "" worktree_manage.sh "${cmd}")")
       else
-        steps+=("clean up: ${cmd}")
+        steps+=("clean up: $(cgw_printed_call "${caller}" "${PROJECT_ROOT}" "" worktree_manage.sh "${cmd}")")
       fi
     elif [[ -z "${head_wt}" && ${synced} -eq 1 && "${method}" == "merge" &&
       "${base}" == "${CGW_TARGET_BRANCH:-}" &&
       "${base}" == "$(cgw_config_value_without_env CGW_TARGET_BRANCH)" ]]; then
-      # branch_cleanup.sh lists what is merged into the local target branch: it needs the sync, and
-      # finds nothing after a squash or a rebase, or while the branch is checked out. The base must
-      # be the target with and without the environment: with another CGW_TARGET_BRANCH, the
-      # clean-up does not protect the real target branch and can delete it.
-      steps+=("clean up, after the sync: ./scripts/git/branch_cleanup.sh")
+      # Only this PR's branch: with no --branch, the clean-up takes every branch that is merged into
+      # the target, such as a new one with no commit yet. It deletes what is merged into the local
+      # target branch: it needs the sync, and finds nothing after a squash or a rebase, while the
+      # branch is checked out, or when the next call reads another CGW_TARGET_BRANCH.
+      steps+=("clean up, after the sync: $(cgw_printed_call "${caller}" "${PROJECT_ROOT}" "" branch_cleanup.sh "--branch $(printf '%q' "${head}")")")
     fi
   fi
 
@@ -253,8 +252,8 @@ main() {
         echo "  Passes gh an explicit --repo resolved from \${CGW_REMOTE}'s URL, so a fork remote"
         echo "  targets itself instead of gh's default (the fork's parent repo)."
         echo "  After a completed merge the last line is 'NEXT: (1) <step> (2) <step> ...': the CI gate,"
-        echo "  the sync and the clean-up that apply, and the text of CGW_NEXT_AFTER_MERGE. None of"
-        echo "  them is run."
+        echo "  the sync and the clean-up of the PR's own branch that apply, and the text of"
+        echo "  CGW_NEXT_AFTER_MERGE. None of them is run."
         echo ""
         echo "Prerequisites:"
         echo "  gh CLI installed and authenticated (gh auth login)"
@@ -345,6 +344,7 @@ main() {
     echo "PR: #${pr_number}"
   } >"${logfile}"
 
+  local caller_dir="${PWD}"
   cd "${PROJECT_ROOT}" || {
     err "Cannot find project root"
     exit 1
@@ -812,13 +812,13 @@ main() {
   if [[ -n "${merge_sha}" && "${merge_sha}" != "null" ]]; then
     echo "Merge commit: ${merge_sha}" | tee -a "${logfile}"
     if [[ "${method}" == "merge" ]]; then
-      echo "Undo (history-preserving): ./scripts/git/rollback_merge.sh --revert --target ${merge_sha}" | tee -a "${logfile}"
+      echo "Undo (history-preserving): $(cgw_printed_call "${caller_dir}" "${PROJECT_ROOT}" "" rollback_merge.sh "--revert --target ${merge_sha}")" | tee -a "${logfile}"
     fi
   fi
   echo "Full log: ${logfile}"
   [[ ${failed} -eq 0 ]] || return 1
   # The merge is done: a log that cannot be written must not turn it into a failure.
-  _print_next "${base_branch}" "${head_branch}" "${head_sha}" "${method}" "${logfile}" || true
+  _print_next "${base_branch}" "${head_branch}" "${head_sha}" "${method}" "${logfile}" "${caller_dir}" || true
 }
 
 main "${@}"

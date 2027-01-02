@@ -50,8 +50,8 @@ source "${SCRIPT_DIR}/_common.sh"
 
 # A half-applied update can pair this script with older libraries. A missing function exits
 # 127, and a check that calls it reads that as a plain "no". Refuse instead.
-_NEEDS=(cgw_config_value_without_env cgw_net_git cgw_remote_branch_exists cgw_remote_owner_repo cgw_require_gh cgw_rev_count
-  cgw_set_non_interactive)
+_NEEDS=(cgw_config_value_without_env cgw_net_git cgw_printed_call cgw_remote_branch_exists
+  cgw_remote_owner_repo cgw_require_gh cgw_rev_count cgw_set_non_interactive)
 for _fn in "${_NEEDS[@]}"; do
   declare -F "${_fn}" >/dev/null && continue
   echo "[ERROR] ${SCRIPT_DIR} libraries do not match create_pr.sh: no ${_fn}. Update scripts/git: ./scripts/git/sync_cgw_tooling.sh --from <CGW checkout>" >&2
@@ -235,6 +235,7 @@ main() {
     echo ""
   } >"$logfile"
 
+  local caller_dir="${PWD}"
   cd "${PROJECT_ROOT}" || {
     err "Cannot find project root"
     exit 1
@@ -513,11 +514,8 @@ ${branch_line}"
     fi
     # The PR's checks run in the base repo, which verify_ci.sh reads from CGW_REMOTE.
     if [[ ${cross_repo} -eq 1 ]] && [[ -n "${pr_num}" ]]; then
-      if [[ -n "${pushed_sha}" ]]; then
-        echo "CI gate: CGW_REMOTE=${base_remote} ./scripts/git/verify_ci.sh --pr ${pr_num} --sha ${pushed_sha}" | tee -a "$logfile"
-      else
-        echo "CI gate: CGW_REMOTE=${base_remote} ./scripts/git/verify_ci.sh --pr ${pr_num}" | tee -a "$logfile"
-      fi
+      echo "CI gate: $(cgw_printed_call "${caller_dir}" "${PROJECT_ROOT}" "CGW_REMOTE=$(printf '%q' "${base_remote}") " \
+        verify_ci.sh "--pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}")" | tee -a "$logfile"
     fi
     echo "" | tee -a "$logfile"
     if [[ ${draft} -eq 0 ]]; then
@@ -534,7 +532,7 @@ ${branch_line}"
       [[ ${cross_repo} -eq 1 ]] && gate_remote="${base_remote}"
       [[ "${gate_remote}" == "${CGW_REMOTE}" && "${gate_remote}" == "$(cgw_config_value_without_env CGW_REMOTE)" ]] ||
         gate="CGW_REMOTE=$(printf '%q' "${gate_remote}") "
-      gate+="./scripts/git/verify_ci.sh --pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}"
+      gate=$(cgw_printed_call "${caller_dir}" "${PROJECT_ROOT}" "${gate}" verify_ci.sh "--pr ${pr_num}${pushed_sha:+ --sha ${pushed_sha}}")
       if [[ "${CGW_CI_VERIFY:-1}" == "0" ]]; then
         echo "NEXT: (1) ${review}"
       else

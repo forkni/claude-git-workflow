@@ -152,7 +152,7 @@ Set `CGW_MERGE_MODE="pr"` in `.cgw.conf` to use PRs by default.
 ./scripts/git/merge_pr.sh 42 --squash --allow-non-merge   # flattens the PR; explicit ack required
 ```
 
-For a created PR and after a completed merge, the last line is `NEXT:` with the steps that usually follow: the CI gate and a review after a new PR; the CI gate, the sync and the clean-up that apply after a merge. Set `CGW_NEXT_AFTER_MERGE` in `.cgw.conf` to add a step of your repo, such as a deploy. The scripts only print the steps.
+For a created PR and after a completed merge, the last line is `NEXT:` with the steps that usually follow: the CI gate and a review after a new PR; the CI gate, the sync and the clean-up of the PR's own branch that apply after a merge. Set `CGW_NEXT_AFTER_MERGE` in `.cgw.conf` to add a step of your repo, such as a deploy. The scripts only print the steps.
 
 `--retarget` is for stacked PRs in repos that don't auto-delete merged branches: it is validated
 before the merge (PR 43's base must be PR 42's head) and run right after it. The head branch is
@@ -324,6 +324,7 @@ Read-only and offline: it never fetches or changes anything, so ahead/behind use
 ```bash
 ./scripts/git/branch_cleanup.sh                              # dry-run preview (safe default)
 ./scripts/git/branch_cleanup.sh --execute                    # delete merged local branches
+./scripts/git/branch_cleanup.sh --branch feat/x --execute    # delete only feat/x, if merged
 ./scripts/git/branch_cleanup.sh --execute --remote           # also prune stale remote-tracking refs
 ./scripts/git/branch_cleanup.sh --tags --execute             # also remove old backup tags
 ./scripts/git/branch_cleanup.sh --tags --older-than 30 --execute   # only backup tags older than 30 days

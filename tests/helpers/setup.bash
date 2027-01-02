@@ -292,6 +292,25 @@ extract_shell_function() {
   ' "$1"
 }
 
+# install_wrappers <checkout> — put the real scripts/git there, git-ignored as configure.sh does, so
+# that a command which a script prints for the user can run as printed.
+install_wrappers() {
+  local exclude
+  exclude="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+  grep -qxF scripts/git/ "${exclude}" 2>/dev/null || printf '%s\n' .cgw.conf logs/ scripts/git/ >>"${exclude}"
+  mkdir -p "$1/scripts"
+  cp -R "${CGW_PROJECT_ROOT}/scripts/git" "$1/scripts/"
+  chmod +x "$1"/scripts/git/*.sh # as on Windows, where each file with a shebang is executable
+}
+
+# run_printed <dir> <command> [args] — run a printed command from <dir>, as a user would paste it, with
+# more args for the script, and with none of the variables that pin a script to the test repo
+run_printed() {
+  local cmd="$2"
+  [[ "${cmd}" == "("*")" ]] && cmd="${cmd%)} ${3:-})" || cmd+=" ${3:-}"
+  run env -u SCRIPT_DIR -u PROJECT_ROOT CGW_NON_INTERACTIVE=1 bash -c "cd '$1' && ${cmd}"
+}
+
 # guardrail_installer_functions — the configure.sh agent-harness installer
 # functions, extracted for use inside a test's `bash -c` (sourcing configure.sh
 # would run its main). Covers the guardrail registrar (spec / query /

@@ -258,10 +258,15 @@ _ci_check_state() {
 }
 
 # _ci_note_api <path> <jq filter> -- gh api for the notes, all pages, 15 s at most where GNU timeout
-# exists: the verdict is known by now, and must not wait for a call that never answers.
+# exists: the verdict is known by now, and must not wait for a call that never answers. As in
+# cgw_net_git, an interactive run needs --foreground so that Ctrl-C reaches gh.
 _ci_note_api() {
   local -a limit=()
-  _cgw_gnu_timeout_available && limit=(timeout -k 5 15)
+  if _cgw_gnu_timeout_available; then
+    limit=(timeout)
+    [[ "${CGW_NON_INTERACTIVE:-0}" == "1" ]] || limit+=(--foreground)
+    limit+=(-k 5 15)
+  fi
   ${limit[@]+"${limit[@]}"} gh api --paginate "repos/${ci_repo}/${1}?per_page=100" --jq "${2}" \
     2>>"${logfile}" </dev/null | tr -d '\r'
 }

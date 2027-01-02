@@ -78,6 +78,62 @@ teardown() {
 
 # ── protected branches ────────────────────────────────────────────────────────
 
+@test "--branch takes only that merged branch, and nothing when it is not merged or is protected" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  git -C "${TEST_REPO_DIR}" branch --quiet feature/one
+  git -C "${TEST_REPO_DIR}" branch --quiet feature/two
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feature/open
+  git -C "${TEST_REPO_DIR}" commit --quiet --allow-empty --no-verify -m "feat: not merged"
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+
+  run run_script branch_cleanup.sh --branch feature/one
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Would delete: 1 branch(es)"* ]]
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/one
+
+  run run_script branch_cleanup.sh --branch feature/one --execute --non-interactive
+  [ "${status}" -eq 0 ]
+  run ! git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/one
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/two
+
+  local name
+  for name in feature/open main no-such-branch; do
+    run run_script branch_cleanup.sh --branch "${name}" --execute --non-interactive
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"Nothing to delete: ${name}"* ]]
+  done
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/open
+}
+
+@test "--branch deletes a branch that is merged into the target only, also with a tag of its name" {
+  # As after a merge on GitHub: the current branch lacks it, and it has no upstream.
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feature/one main
+  git -C "${TEST_REPO_DIR}" commit --quiet --allow-empty --no-verify -m "feat: one"
+  git -C "${TEST_REPO_DIR}" checkout --quiet main
+  git -C "${TEST_REPO_DIR}" merge --quiet --no-ff --no-edit feature/one
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  git -C "${TEST_REPO_DIR}" tag feature/one main
+
+  run run_script branch_cleanup.sh --branch feature/one --execute --non-interactive
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Deleted: feature/one"* ]]
+  run ! git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/one
+}
+
+@test "a branch that cannot be deleted gives exit 1" {
+  git -C "${TEST_REPO_DIR}" branch --quiet feature/one main
+  : >"${TEST_REPO_DIR}/.git/refs/heads/feature/one.lock"
+  run run_script branch_cleanup.sh --branch feature/one --execute --non-interactive
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"Deleted: 0, Failed: 1"* ]]
+}
+
+@test "--branch without a name is refused" {
+  run run_script branch_cleanup.sh --branch --execute
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"--branch requires a branch name"* ]]
+}
+
 @test "protected branch 'main' is never deleted" {
   run run_script branch_cleanup.sh --execute --non-interactive
   [ "${status}" -eq 0 ]

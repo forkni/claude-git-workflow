@@ -374,6 +374,7 @@ _run_create_pr() {
 
 @test "the last line names the next steps: the CI gate and a review" {
   install_mock_gh
+  install_wrappers "${TEST_REPO_DIR}"
   local pushed
   pushed=$(git -C "${TEST_REMOTE_DIR}" rev-parse refs/heads/development)
   run _run_create_pr
@@ -385,8 +386,24 @@ _run_create_pr() {
   [ "${lines[${#lines[@]} - 1]}" == "NEXT: (1) a review of PR #42 before the merge" ]
 }
 
+@test "NEXT: the CI gate works from a subfolder, and from a worktree without the wrappers" {
+  install_mock_gh
+  install_wrappers "${TEST_REPO_DIR}"
+  local dir gate
+  mkdir "${TEST_REPO_DIR}/sub"
+  git -C "${TEST_REPO_DIR}" worktree add --quiet --detach "${TEST_TMPDIR}/wt" development
+  for dir in "${TEST_REPO_DIR}/sub" "${TEST_TMPDIR}/wt"; do
+    run bash -c "cd '${dir}' && env -u SCRIPT_DIR -u PROJECT_ROOT CGW_NON_INTERACTIVE=1 CGW_SOURCE_BRANCH=development CGW_TARGET_BRANCH=main bash '${TEST_REPO_DIR}/scripts/git/create_pr.sh' 2>&1"
+    [ "${status}" -eq 0 ]
+    gate=$(sed -E 's/^NEXT: \(1\) CI gate: //; s/ \(2\) .*$//' <<<"${lines[${#lines[@]} - 1]}")
+    run_printed "${dir}" "${gate}"
+    [[ "${output}" == *"CI: "* ]] # any verdict: the gate ran
+  done
+}
+
 @test "NEXT: keeps a remote other than origin, and a log error does not fail the created PR" {
   install_mock_gh
+  install_wrappers "${TEST_REPO_DIR}"
   git -C "${TEST_REPO_DIR}" remote rename origin up 2>/dev/null
   local real
   real=$(command -v tee)
@@ -516,6 +533,7 @@ _add_fake_upstream() {
 
 @test "cross-repo: prints the CI gate call against the base remote" {
   install_mock_gh
+  install_wrappers "${TEST_REPO_DIR}"
   _add_fake_upstream
   run _run_create_pr --base-remote upstream
   [ "${status}" -eq 0 ]
@@ -525,6 +543,7 @@ _add_fake_upstream() {
 
 @test "cross-repo: the NEXT: gate names origin when .cgw.conf names the fork" {
   install_mock_gh
+  install_wrappers "${TEST_REPO_DIR}"
   _add_fake_upstream "https://github.com/fork-owner/claude-git-workflow.git"
   git -C "${TEST_REPO_DIR}" remote rename upstream fork 2>/dev/null
   git -C "${TEST_REPO_DIR}" push --quiet fork development

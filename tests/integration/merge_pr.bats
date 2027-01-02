@@ -366,15 +366,10 @@ _setup_remote_merge() {
 # _next -- the last line of the output
 _next() { printf '%s' "${lines[${#lines[@]} - 1]}"; }
 
-# _next_step <line> <n> [args] -- run the command of step <n> of a NEXT: line as printed, with more
-# args, from the test repo; the scripts come from this checkout
+# _next_step <line> <n> [args] -- run the command of step <n> of a NEXT: line exactly as printed, with
+# more args, from NEXT_CWD (default: the test repo)
 _next_step() {
-  local cmd
-  cmd=$(sed -E "s/^.*\(${2}\) [^:]*: //; s/ \([0-9]+\) .*$//" <<<"${1}")
-  cmd="${cmd//.\/scripts\/git/bash \"${CGW_PROJECT_ROOT}/scripts/git}"
-  cmd="${cmd//.sh/.sh\"}"
-  [[ "${cmd}" == "("*")" ]] && cmd="${cmd%)} ${3:-})" || cmd+=" ${3:-}"
-  run env -u SCRIPT_DIR -u PROJECT_ROOT CGW_NON_INTERACTIVE=1 bash -c "cd '${NEXT_CWD:-${TEST_REPO_DIR}}' && ${cmd}"
+  run_printed "${NEXT_CWD:-${TEST_REPO_DIR}}" "$(sed -E "s/^.*\(${2}\) [^:]*: //; s/ \([0-9]+\) .*$//" <<<"${1}")" "${3:-}"
 }
 
 # _conf <line>... -- the .cgw.conf of the test repo: what a call without overrides reads
@@ -383,18 +378,13 @@ _conf() { printf '%s\n' "$@" >"${TEST_REPO_DIR}/.cgw.conf"; }
 # _setup_next -- a merged PR 42 (feature-a into main), with main as the configured target branch
 _setup_next() {
   _setup_remote_merge
-  printf '%s\n' .cgw.conf logs/ scripts/git/ >>"${TEST_REPO_DIR}/.git/info/exclude" # as configure.sh does
+  install_wrappers "${TEST_REPO_DIR}"
   _conf 'CGW_TARGET_BRANCH="main"'
-}
-
-# _add_wrappers <worktree> -- the files that a printed `cd` step looks for (_next_step runs the real ones)
-_add_wrappers() {
-  mkdir -p "$1/scripts/git"
-  touch "$1/scripts/git/sync_branches.sh" "$1/scripts/git/worktree_manage.sh"
 }
 
 GATE="CI gate: ./scripts/git/verify_ci.sh --branch main"
 SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
+CLEAN="clean up, after the sync: ./scripts/git/branch_cleanup.sh --branch feature-a"
 
 @test "NEXT: names the CI gate, the sync, the clean-up and the step of the repo, and they work" {
   install_mock_gh
@@ -405,11 +395,52 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   local next
   [[ "${output}" != *"readonly"* && "${output}" != *": line "* ]] # no shell error on the way
   next=$(_next)
-  [ "${next}" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh (4) deploy: ./deploy.sh then tell the team" ]
+  [ "${next}" == "NEXT: (1) ${GATE} (2) ${SYNC} (3) ${CLEAN} (4) deploy: ./deploy.sh then tell the team" ]
+  _next_step "${next}" 1
+  [[ "${output}" == *"CI: "* ]] # any verdict: the gate ran
   _next_step "${next}" 2
   [ "${status}" -eq 0 ]
   [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" == "${MERGE_SHA}" ]
   _next_step "${next}" 3 --execute
+  [ "${status}" -eq 0 ]
+  run ! git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature-a
+}
+
+@test "NEXT: the clean-up deletes the PR's own branch and no other merged one" {
+  install_mock_gh
+  _setup_next
+  # Merged into main as well: a new branch with no commit yet, and a long-lived one that no
+  # setting protects.
+  git -C "${TEST_REPO_DIR}" branch --quiet new-work main
+  git -C "${TEST_REPO_DIR}" branch --quiet long-lived main
+  run _run_merge_pr 42
+  [ "${status}" -eq 0 ]
+  local next
+  next=$(_next)
+  _next_step "${next}" 2
+  _next_step "${next}" 3 --execute
+  [ "${status}" -eq 0 ]
+  run ! git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature-a
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/new-work
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/long-lived
+}
+
+@test "NEXT: the steps work from the subfolder that the script was called from" {
+  install_mock_gh
+  _setup_next
+  local sub="${TEST_REPO_DIR}/a folder" next
+  mkdir "${sub}"
+  chmod -x "${TEST_REPO_DIR}"/scripts/git/*.sh # as in a clone on Linux
+  run bash -c "cd '${sub}' && env -u SCRIPT_DIR -u PROJECT_ROOT CGW_NON_INTERACTIVE=1 bash ../scripts/git/merge_pr.sh 42 2>&1"
+  [ "${status}" -eq 0 ]
+  next=$(_next)
+  [[ "${output}" == *"Undo (history-preserving): (cd "*" && bash ./scripts/git/rollback_merge.sh --revert"* || "${output}" == *"Undo (history-preserving): (cd "*" && ./scripts/git/rollback_merge.sh --revert"* ]]
+  NEXT_CWD="${sub}" _next_step "${next}" 1
+  [[ "${output}" == *"CI: "* ]]
+  NEXT_CWD="${sub}" _next_step "${next}" 2
+  [ "${status}" -eq 0 ]
+  [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" == "${MERGE_SHA}" ]
+  NEXT_CWD="${sub}" _next_step "${next}" 3 --execute
   [ "${status}" -eq 0 ]
   run ! git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature-a
 }
@@ -444,10 +475,10 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   [ "${status}" -eq 0 ]
   [ "$(_next)" == "NEXT: (1) ${GATE}" ]
   rm -f "${MOCK_BIN_DIR}/merged.42"
-  _add_wrappers "${TEST_TMPDIR}/base"
+  install_wrappers "${TEST_TMPDIR}/base"
   run _run_merge_pr 42
   [ "${status}" -eq 0 ]
-  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) sync: (cd "*"/base && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after the sync: ./scripts/git/branch_cleanup.sh" ]]
+  [[ "$(_next)" == "NEXT: (1) ${GATE} (2) sync: (cd "*"/base && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) ${CLEAN}" ]]
 }
 
 @test "NEXT: names no clean-up that would find nothing: a squash, or a branch checked out in the main worktree" {
@@ -493,11 +524,13 @@ SYNC="sync: ./scripts/git/sync_branches.sh --branch main"
   local wt="${TEST_TMPDIR}/wt" main_dir next
   git -C "${TEST_REPO_DIR}" worktree add --quiet "${wt}" feature-a
   main_dir=$(git -C "${wt}" worktree list --porcelain | sed -n '1s/^worktree //p')
-  _add_wrappers "${TEST_REPO_DIR}"
-  run bash -c "cd '${wt}' && SCRIPT_DIR='${CGW_PROJECT_ROOT}/scripts/git' PROJECT_ROOT='${wt}' CGW_NON_INTERACTIVE=1 bash '${CGW_PROJECT_ROOT}/scripts/git/merge_pr.sh' 42 2>&1"
+  run bash -c "cd '${wt}' && env -u SCRIPT_DIR -u PROJECT_ROOT CGW_NON_INTERACTIVE=1 bash '${TEST_REPO_DIR}/scripts/git/merge_pr.sh' 42 2>&1"
   [ "${status}" -eq 0 ]
   next=$(_next)
-  [[ "${next}" == "NEXT: (1) ${GATE} (2) sync: (cd ${main_dir} && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after you leave this worktree: (cd ${main_dir} && ./scripts/git/worktree_manage.sh remove "*"/wt)" ]]
+  # This worktree has no scripts/git: the gate is the main worktree's file.
+  [[ "${next}" == "NEXT: (1) CI gate: /"*"/scripts/git/verify_ci.sh --branch main (2) sync: (cd ${main_dir} && CGW_REMOTE=origin ./scripts/git/sync_branches.sh --branch main) (3) clean up, after you leave this worktree: (cd ${main_dir} && ./scripts/git/worktree_manage.sh remove "*"/wt)" ]]
+  NEXT_CWD="${wt}" _next_step "${next}" 1
+  [[ "${output}" == *"CI: "* ]]
   NEXT_CWD="${wt}" _next_step "${next}" 2
   [ "${status}" -eq 0 ]
   [ "$(git -C "${TEST_REPO_DIR}" rev-parse main)" == "${MERGE_SHA}" ]
