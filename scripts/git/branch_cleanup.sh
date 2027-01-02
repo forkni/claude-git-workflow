@@ -31,7 +31,8 @@
 #   --non-interactive  Skip confirmation prompts
 #   -h, --help         Show help
 # Returns:
-#   0 on success, 1 on failure (also when a merged branch could not be deleted)
+#   0 on success, 1 on failure (also when a merged branch could not be deleted, or
+#   with --branch when the target branch does not exist here)
 
 set -uo pipefail
 

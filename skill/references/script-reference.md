@@ -432,7 +432,7 @@ Global flags: `--non-interactive`, `--dry-run`, `--help`. No TTY implies `--non-
 | *(no flags)* | Dry-run — shows what would be deleted (safe default) |
 | `--dry-run` | Preview only — explicit form of the default |
 | `--execute` | Actually perform deletions (remote pruning also needs `--remote`) |
-| `--branch <name>` | Of the merged local branches, take only this one. Not merged, protected or checked out: nothing is deleted, exit `0` |
+| `--branch <name>` | Of the merged local branches, take only this one. Not merged, protected or checked out: nothing is deleted, exit `0`. No such target branch here: exit `1` |
 | `--remote` | Prune stale remote-tracking refs (`git remote prune`) |
 | `--tags` | Remove old `pre-merge-*`, `pre-cherry-pick-*`, `pre-docs-merge-*`, `pre-bisect-*`, `pre-rebase-*`, `pre-undo-commit-*`, `pre-recover-*` backup tags |
 | `--older-than <N>` | With `--tags`: only remove backup tags older than N days (default: 30). Does not affect branches |
@@ -621,7 +621,7 @@ Refuses (exit `1`) a branch whose PRs are all merged or closed: `gh pr list --he
 `CGW_REMOTE` repo and in the `origin` and `upstream` repos (a fork's PR lives upstream), kept to PRs whose head is
 the `CGW_REMOTE` repo. When the newest is MERGED or CLOSED and none is OPEN, it prints
 `PR <n> was merged at <time>: push to a new branch from <base> and open a new PR (--allow-closed-pr pushes anyway)`.
-An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, default, protected) and a
+An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, `development`, `develop`, default, protected) and a
 non-github.com remote. gh missing or failing prints one warning and pushes. `--dry-run` reports the refusal, runs
 the other checks, and exits `1`.
 Adds `--set-upstream` only when the branch has no upstream yet; an existing upstream is never changed (a notice
