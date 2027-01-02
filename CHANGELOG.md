@@ -14,11 +14,12 @@
 ### Behaviour changes
 
 - **`branch_cleanup.sh --execute` exits `1` when a branch cannot be deleted**: before, it printed `[FAIL]` and exited `0`.
+- **The clean-up never deletes `development` or `develop`**: with no `CGW_SOURCE_BRANCH` set, `branch_cleanup.sh --execute` deleted a local `development` that was merged into the target. Both names are now protected like `main` and `master`.
 - **The guardrail names the clean-up of one branch**: the message that blocks `git branch -D` named `branch_cleanup.sh --execute`, which deletes every merged local branch. It now names `--branch <name> --execute`.
 
 ### Fixes
 
-- **`branch_cleanup.sh` deletes each branch that it lists**: it used `git branch -d`, which refuses a branch that is merged into the target but not into the current branch. It now checks the merge into the target itself.
+- **`branch_cleanup.sh` deletes each branch that it lists**: it used `git branch -d`, which refuses a branch that is merged into the target but not into the current branch. It now checks the merge into the target itself. A tag with the name of the target branch no longer makes other branches look merged.
 - **`sync_downstream.sh` finds its temporary path in every Windows spelling**: the script refuses to push a sync commit that records its temporary worktree path. When `TEMP` was a short (8.3) path, such as `C:/Users/RUNNER~1/...`, it did not recognise the path that `configure.sh` had written, and pushed the commit with exit `0`. It now looks for the random name of the temporary folder, which is in every spelling.
 - **`verify_ci.sh --pr` keeps the URL of a red check from another app**: for a check that does not come from GitHub Actions, the `CI: red` line had no URL.
 
