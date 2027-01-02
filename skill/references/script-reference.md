@@ -438,7 +438,7 @@ Global flags: `--non-interactive`, `--dry-run`, `--help`. No TTY implies `--non-
 | `--older-than <N>` | With `--tags`: only remove backup tags older than N days (default: 30). Does not affect branches |
 | `--non-interactive` | Skip confirmation prompts |
 
-Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, the repo's `${CGW_REMOTE}/HEAD` default branch, `CGW_SOURCE_BRANCH`, `CGW_PROTECTED_BRANCHES`, the current branch, and any branch checked out in another worktree.
+Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, `development`, `develop`, the repo's `${CGW_REMOTE}/HEAD` default branch, `CGW_SOURCE_BRANCH`, `CGW_PROTECTED_BRANCHES`, the current branch, and any branch checked out in another worktree.
 
 ---
 

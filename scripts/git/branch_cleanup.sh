@@ -7,8 +7,8 @@
 #          backup tags. Safe by default (--dry-run). See Pro Git Ch3 p.85-87.
 # Usage: ./scripts/git/branch_cleanup.sh [OPTIONS]
 #
-# Always protected (regardless of CGW_TARGET_BRANCH): main, master, the
-# repo's ${CGW_REMOTE}/HEAD default branch (see cgw_default_branch in
+# Always protected (regardless of CGW_TARGET_BRANCH): main, master,
+# development, develop, the repo's ${CGW_REMOTE}/HEAD default branch (see cgw_default_branch in
 # _common.sh), CGW_TARGET_BRANCH, CGW_SOURCE_BRANCH, CGW_PROTECTED_BRANCHES,
 # the current branch, and any branch checked out in another worktree.
 # CGW_TARGET_BRANCH can be overridden per invocation (e.g. to merge into
@@ -79,7 +79,7 @@ main() {
         echo "Protected branches (never deleted):"
         echo "  ${CGW_TARGET_BRANCH}, ${CGW_SOURCE_BRANCH}"
         echo "  Plus: CGW_PROTECTED_BRANCHES setting"
-        echo "  Always: main, master, \${CGW_REMOTE}/HEAD default branch,"
+        echo "  Always: main, master, development, develop, \${CGW_REMOTE}/HEAD default branch,"
         echo "          current branch, branches checked out in other worktrees"
         echo ""
         echo "Environment:"
@@ -145,6 +145,14 @@ main() {
   # -- [1] Merged local branches ---------------------------------------------
   echo "--- [1] Merged Local Branches (merged into ${CGW_TARGET_BRANCH}) ---"
 
+  # The full name: git reads a bare one as the tag, when there is a tag of that name.
+  local target_ref="refs/heads/${CGW_TARGET_BRANCH}"
+  git show-ref --verify --quiet "${target_ref}" || target_ref="${CGW_TARGET_BRANCH}"
+  if [[ -n "${only_branch}" ]] && ! git rev-parse --verify --quiet "${target_ref}^{commit}" >/dev/null; then
+    err "The target branch ${CGW_TARGET_BRANCH} (CGW_TARGET_BRANCH) does not exist here: cannot tell what is merged"
+    exit 1
+  fi
+
   local -a merged_branches=()
   while IFS= read -r branch; do
     # Skip empty
@@ -165,7 +173,7 @@ main() {
     [[ "${branch}" == "${current_branch}" ]] && continue
 
     merged_branches+=("${branch}")
-  done < <(git for-each-ref --format='%(refname:lstrip=2)' refs/heads --merged="${CGW_TARGET_BRANCH}" 2>/dev/null)
+  done < <(git for-each-ref --format='%(refname:lstrip=2)' refs/heads --merged="${target_ref}" 2>/dev/null)
 
   if [[ ${#merged_branches[@]} -eq 0 && -n "${only_branch}" ]]; then
     echo "  [OK] Nothing to delete: ${only_branch} is not a merged local branch, or it is protected or checked out"
@@ -182,7 +190,7 @@ main() {
 
     if [[ ${execute} -eq 1 ]]; then
       if cgw_confirm "Delete ${#merged_branches[@]} merged branch(es)?" --non-interactive accept; then
-        _delete_local_branches "${merged_branches[@]}" || failed=1
+        _delete_local_branches "${target_ref}" "${merged_branches[@]}" || failed=1
       else
         echo "  Skipped local branch deletion"
       fi
@@ -275,18 +283,21 @@ main() {
   return "${failed}"
 }
 
-# _delete_local_branches <branch>... -- returns 1 when one is left
+# _delete_local_branches <target ref> <branch>... -- returns 1 when one is left
 _delete_local_branches() {
-  local deleted=0 failed=0
+  local target_ref="$1" deleted=0 failed=0 out
+  shift
   for branch in "$@"; do
     # Not -d: it compares with the upstream or the current branch, and refuses a branch that is
     # merged into the target only. The ancestry check is the proof for -D.
-    if git merge-base --is-ancestor "refs/heads/${branch}" "${CGW_TARGET_BRANCH}" &&
-      git branch -D "${branch}" 2>/dev/null; then
+    if ! git merge-base --is-ancestor "refs/heads/${branch}" "${target_ref}"; then
+      echo "  [FAIL] Kept: ${branch} (not merged into ${CGW_TARGET_BRANCH})" >&2
+      ((failed++)) || true
+    elif out=$(git branch -D "${branch}" 2>&1); then
       echo "  [OK] Deleted: ${branch}"
       ((deleted++)) || true
     else
-      echo "  [FAIL] Failed: ${branch} (not merged into ${CGW_TARGET_BRANCH}, or checked out)" >&2
+      echo "  [FAIL] Failed: ${branch} (${out//$'\n'/ })" >&2
       ((failed++)) || true
     fi
   done

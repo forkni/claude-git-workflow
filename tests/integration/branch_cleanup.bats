@@ -126,6 +126,25 @@ teardown() {
   run run_script branch_cleanup.sh --branch feature/one --execute --non-interactive
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Deleted: 0, Failed: 1"* ]]
+  [[ "${output}" == *"Failed: feature/one ("*".lock"* ]] # git's own reason
+}
+
+@test "a tag with the name of the target branch does not make a branch look merged" {
+  git -C "${TEST_REPO_DIR}" checkout --quiet -b feature/open main
+  git -C "${TEST_REPO_DIR}" commit --quiet --allow-empty --no-verify -m "feat: not merged"
+  git -C "${TEST_REPO_DIR}" tag main feature/open
+  git -C "${TEST_REPO_DIR}" checkout --quiet development
+  run run_script branch_cleanup.sh --execute --non-interactive
+  [ "${status}" -eq 0 ]
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/open
+}
+
+@test "--branch with a target branch that does not exist is an error, not 'nothing to delete'" {
+  git -C "${TEST_REPO_DIR}" branch --quiet feature/one main
+  CGW_TARGET_BRANCH=trunk run run_script branch_cleanup.sh --branch feature/one --execute --non-interactive
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"target branch trunk"* ]]
+  git -C "${TEST_REPO_DIR}" rev-parse --verify --quiet refs/heads/feature/one
 }
 
 @test "--branch without a name is refused" {
