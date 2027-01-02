@@ -7,8 +7,8 @@
 #          backup tags. Safe by default (--dry-run). See Pro Git Ch3 p.85-87.
 # Usage: ./scripts/git/branch_cleanup.sh [OPTIONS]
 #
-# Always protected (regardless of CGW_TARGET_BRANCH): main, master, the
-# repo's ${CGW_REMOTE}/HEAD default branch (see cgw_default_branch in
+# Always protected (regardless of CGW_TARGET_BRANCH): main, master,
+# development, develop, the repo's ${CGW_REMOTE}/HEAD default branch (see cgw_default_branch in
 # _common.sh), CGW_TARGET_BRANCH, CGW_SOURCE_BRANCH, CGW_PROTECTED_BRANCHES,
 # the current branch, and any branch checked out in another worktree.
 # CGW_TARGET_BRANCH can be overridden per invocation (e.g. to merge into
@@ -24,13 +24,15 @@
 # Arguments:
 #   --dry-run          Preview changes without deleting anything (default)
 #   --execute          Actually delete (merged branches; refs/tags only with --remote/--tags)
+#   --branch <name>    Of the merged local branches, take only this one (default: all)
 #   --remote           Also prune stale remote-tracking refs (git remote prune)
 #   --tags             Also clean up old CGW backup tags (all pre-<op>-* families; see CGW_BACKUP_OPS in _common.sh)
 #   --older-than <N>   With --tags: only delete backup tags older than N days (default: 30)
 #   --non-interactive  Skip confirmation prompts
 #   -h, --help         Show help
 # Returns:
-#   0 on success, 1 on failure
+#   0 on success, 1 on failure (also when a merged branch could not be deleted, or
+#   with --branch when the target branch does not exist here)
 
 set -uo pipefail
 
@@ -54,6 +56,8 @@ main() {
   local prune_remote=0
   local clean_tags=0
   local older_than_days=30
+  local only_branch=""
+  local failed=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -66,6 +70,7 @@ main() {
         echo "Options:"
         echo "  --dry-run          Preview only -- explicit form of the default"
         echo "  --execute          Delete merged branches (without this, only previews)"
+        echo "  --branch <name>    Of the merged local branches, take only this one (default: all)"
         echo "  --remote           Prune stale remote-tracking refs (git remote prune \${CGW_REMOTE})"
         echo "  --tags             Clean up old CGW backup tags (all pre-<op>-* families; see CGW_BACKUP_OPS in _common.sh)"
         echo "  --older-than <N>   With --tags: only delete backup tags older than N days (default: 30)"
@@ -75,7 +80,7 @@ main() {
         echo "Protected branches (never deleted):"
         echo "  ${CGW_TARGET_BRANCH}, ${CGW_SOURCE_BRANCH}"
         echo "  Plus: CGW_PROTECTED_BRANCHES setting"
-        echo "  Always: main, master, \${CGW_REMOTE}/HEAD default branch,"
+        echo "  Always: main, master, development, develop, \${CGW_REMOTE}/HEAD default branch,"
         echo "          current branch, branches checked out in other worktrees"
         echo ""
         echo "Environment:"
@@ -84,12 +89,21 @@ main() {
         echo "Examples:"
         echo "  ./scripts/git/branch_cleanup.sh                    # dry-run preview"
         echo "  ./scripts/git/branch_cleanup.sh --execute          # delete merged branches"
+        echo "  ./scripts/git/branch_cleanup.sh --branch feat/x --execute  # delete only feat/x, if merged"
         echo "  ./scripts/git/branch_cleanup.sh --execute --remote # also prune remote refs"
         echo "  ./scripts/git/branch_cleanup.sh --execute --tags --older-than 14"
         exit 0
         ;;
       --dry-run) execute=0 ;;
       --execute) execute=1 ;;
+      --branch)
+        only_branch="${2:-}"
+        if [[ -z "${only_branch}" || "${only_branch}" == -* ]]; then
+          err "--branch requires a branch name"
+          exit 1
+        fi
+        shift
+        ;;
       --remote) prune_remote=1 ;;
       --tags) clean_tags=1 ;;
       --older-than)
@@ -132,10 +146,19 @@ main() {
   # -- [1] Merged local branches ---------------------------------------------
   echo "--- [1] Merged Local Branches (merged into ${CGW_TARGET_BRANCH}) ---"
 
+  # The full name: git reads a bare one as the tag, when there is a tag of that name.
+  local target_ref="refs/heads/${CGW_TARGET_BRANCH}"
+  git show-ref --verify --quiet "${target_ref}" || target_ref="${CGW_TARGET_BRANCH}"
+  if [[ -n "${only_branch}" ]] && ! git rev-parse --verify --quiet "${target_ref}^{commit}" >/dev/null; then
+    err "The target branch ${CGW_TARGET_BRANCH} (CGW_TARGET_BRANCH) does not exist here: cannot tell what is merged"
+    exit 1
+  fi
+
   local -a merged_branches=()
   while IFS= read -r branch; do
     # Skip empty
     [[ -z "${branch}" ]] && continue
+    [[ -n "${only_branch}" && "${branch}" != "${only_branch}" ]] && continue
 
     # Skip protected branches (main, master, source, target, default, and CGW_PROTECTED_BRANCHES)
     cgw_branch_is_protected "${branch}" --policy cleanup && continue
@@ -151,22 +174,24 @@ main() {
     [[ "${branch}" == "${current_branch}" ]] && continue
 
     merged_branches+=("${branch}")
-  done < <(git for-each-ref --format='%(refname:short)' refs/heads --merged="${CGW_TARGET_BRANCH}" 2>/dev/null)
+  done < <(git for-each-ref --format='%(refname:lstrip=2)' refs/heads --merged="${target_ref}" 2>/dev/null)
 
-  if [[ ${#merged_branches[@]} -eq 0 ]]; then
+  if [[ ${#merged_branches[@]} -eq 0 && -n "${only_branch}" ]]; then
+    echo "  [OK] Nothing to delete: ${only_branch} is not a merged local branch, or it is protected or checked out"
+  elif [[ ${#merged_branches[@]} -eq 0 ]]; then
     echo "  [OK] No merged local branches to clean up"
   else
     echo "  Branches merged into ${CGW_TARGET_BRANCH}:"
     for branch in "${merged_branches[@]}"; do
       local last_commit
-      last_commit=$(git log -1 --format="%h %s (%ar)" "${branch}" 2>/dev/null || echo "(unknown)")
+      last_commit=$(git log -1 --format="%h %s (%ar)" "refs/heads/${branch}" 2>/dev/null || echo "(unknown)")
       echo "    ${branch}  -- ${last_commit}"
     done
     echo ""
 
     if [[ ${execute} -eq 1 ]]; then
       if cgw_confirm "Delete ${#merged_branches[@]} merged branch(es)?" --non-interactive accept; then
-        _delete_local_branches "${merged_branches[@]}"
+        _delete_local_branches "${target_ref}" "${merged_branches[@]}" || failed=1
       else
         echo "  Skipped local branch deletion"
       fi
@@ -256,20 +281,29 @@ main() {
   if [[ ${execute} -eq 0 ]]; then
     echo "Run with --execute to apply changes."
   fi
+  return "${failed}"
 }
 
+# _delete_local_branches <target ref> <branch>... -- returns 1 when one is left
 _delete_local_branches() {
-  local deleted=0 failed=0
+  local target_ref="$1" deleted=0 failed=0 out
+  shift
   for branch in "$@"; do
-    if git branch -d "${branch}" 2>/dev/null; then
+    # Not -d: it compares with the upstream or the current branch, and refuses a branch that is
+    # merged into the target only. The ancestry check is the proof for -D.
+    if ! git merge-base --is-ancestor "refs/heads/${branch}" "${target_ref}"; then
+      echo "  [FAIL] Kept: ${branch} (not merged into ${CGW_TARGET_BRANCH})" >&2
+      ((failed++)) || true
+    elif out=$(git branch -D "${branch}" 2>&1); then
       echo "  [OK] Deleted: ${branch}"
       ((deleted++)) || true
     else
-      echo "  [FAIL] Failed: ${branch} (may not be fully merged -- use git branch -D to force)" >&2
+      echo "  [FAIL] Failed: ${branch} (${out//$'\n'/ })" >&2
       ((failed++)) || true
     fi
   done
   echo "  Deleted: ${deleted}, Failed: ${failed}"
+  [[ ${failed} -eq 0 ]]
 }
 
 _delete_tags() {

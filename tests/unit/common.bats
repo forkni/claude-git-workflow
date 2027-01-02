@@ -1174,6 +1174,8 @@ UU b.py
   cgw_branch_is_protected "main" --policy cleanup
   cgw_branch_is_protected "master" --policy cleanup
   cgw_branch_is_protected "staging" --policy cleanup
+  CGW_SOURCE_BRANCH="" cgw_branch_is_protected "development" --policy cleanup # also in a repo with no settings
+  CGW_SOURCE_BRANCH="" cgw_branch_is_protected "develop" --policy cleanup
 
   run cgw_branch_is_protected "feature/cleanup-me" --policy cleanup
   [ "${status}" -eq 1 ]

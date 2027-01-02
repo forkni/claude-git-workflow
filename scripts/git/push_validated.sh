@@ -89,7 +89,7 @@ _pr_repos() {
 _closed_pr_check() {
   local branch="$1" dry_run="${2:-0}"
 
-  # Long-lived branches (source, target, default, protected) see many merged PRs and are
+  # Long-lived branches (those that branch_cleanup.sh never deletes) see many merged PRs and are
   # pushed to again after each one.
   if cgw_branch_is_protected "${branch}" --policy cleanup; then
     echo "[i] Skipped: ${branch} is a long-lived branch" | tee -a "$logfile"

@@ -33,7 +33,7 @@ _run_verify_ci() {
     cd "${TEST_REPO_DIR}" || exit 1
     export SCRIPT_DIR="${CGW_PROJECT_ROOT}/scripts/git"
     export PROJECT_ROOT="${TEST_REPO_DIR}"
-    export CGW_NON_INTERACTIVE=1
+    export CGW_NON_INTERACTIVE="${NON_INTERACTIVE:-1}"
     bash "${CGW_PROJECT_ROOT}/scripts/git/verify_ci.sh" "$@"
   )
 }
@@ -725,6 +725,15 @@ EOF
       grep -q -- '-k 5 15 gh api --paginate' "${MOCK_BIN_DIR}/timeout.log"
     done
   done
+}
+
+@test "an interactive run reads the annotations in the foreground, so that Ctrl-C reaches gh" {
+  install_mock_gh
+  export MOCK_GH_RUNS="${RUN_DOCS_FAIL}" MOCK_GH_RUN_102_JOBS='901\tlint'
+  _install_timeout_stub /jobs 124
+  NON_INTERACTIVE=0 run --separate-stderr _run_verify_ci --branch development
+  [ "${status}" -eq 1 ]
+  grep -q -- '^--foreground -k 5 15 gh api' "${MOCK_BIN_DIR}/timeout.log"
 }
 
 @test "PR mode: an external check named like a required workflow does not stand in for it: exit 2" {

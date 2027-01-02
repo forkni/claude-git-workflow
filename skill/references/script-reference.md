@@ -421,6 +421,7 @@ Global flags: `--non-interactive`, `--dry-run`, `--help`. No TTY implies `--non-
 ```bash
 ./scripts/git/branch_cleanup.sh                          # dry-run preview (safe default)
 ./scripts/git/branch_cleanup.sh --execute                # delete merged local branches
+./scripts/git/branch_cleanup.sh --branch feat/x --execute  # delete only feat/x, if merged
 ./scripts/git/branch_cleanup.sh --execute --remote       # also prune stale remote-tracking refs
 ./scripts/git/branch_cleanup.sh --tags --execute         # also remove old backup tags
 ./scripts/git/branch_cleanup.sh --tags --older-than 30 --execute   # only backup tags older than 30 days
@@ -431,12 +432,13 @@ Global flags: `--non-interactive`, `--dry-run`, `--help`. No TTY implies `--non-
 | *(no flags)* | Dry-run — shows what would be deleted (safe default) |
 | `--dry-run` | Preview only — explicit form of the default |
 | `--execute` | Actually perform deletions (remote pruning also needs `--remote`) |
+| `--branch <name>` | Of the merged local branches, take only this one. Not merged, protected or checked out: nothing is deleted, exit `0`. No such target branch here: exit `1` |
 | `--remote` | Prune stale remote-tracking refs (`git remote prune`) |
 | `--tags` | Remove old `pre-merge-*`, `pre-cherry-pick-*`, `pre-docs-merge-*`, `pre-bisect-*`, `pre-rebase-*`, `pre-undo-commit-*`, `pre-recover-*` backup tags |
 | `--older-than <N>` | With `--tags`: only remove backup tags older than N days (default: 30). Does not affect branches |
 | `--non-interactive` | Skip confirmation prompts |
 
-Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, the repo's `${CGW_REMOTE}/HEAD` default branch, `CGW_SOURCE_BRANCH`, `CGW_PROTECTED_BRANCHES`, the current branch, and any branch checked out in another worktree.
+Always protected, regardless of `CGW_TARGET_BRANCH`: `main`, `master`, `development`, `develop`, the repo's `${CGW_REMOTE}/HEAD` default branch, `CGW_SOURCE_BRANCH`, `CGW_PROTECTED_BRANCHES`, the current branch, and any branch checked out in another worktree.
 
 ---
 
@@ -619,7 +621,7 @@ Refuses (exit `1`) a branch whose PRs are all merged or closed: `gh pr list --he
 `CGW_REMOTE` repo and in the `origin` and `upstream` repos (a fork's PR lives upstream), kept to PRs whose head is
 the `CGW_REMOTE` repo. When the newest is MERGED or CLOSED and none is OPEN, it prints
 `PR <n> was merged at <time>: push to a new branch from <base> and open a new PR (--allow-closed-pr pushes anyway)`.
-An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, default, protected) and a
+An open PR or no PR pushes as before. Skipped for a long-lived branch (source, target, `development`, `develop`, default, protected) and a
 non-github.com remote. gh missing or failing prints one warning and pushes. `--dry-run` reports the refusal, runs
 the other checks, and exits `1`.
 Adds `--set-upstream` only when the branch has no upstream yet; an existing upstream is never changed (a notice
@@ -738,7 +740,7 @@ Wraps `git switch`. Uncommitted tracked changes are listed and carried over; the
 | `--dry-run` | Validate and print the `gh` commands without merging |
 | `--non-interactive` | Accept all defaults, no prompts |
 
-Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit `--repo` resolved from `CGW_REMOTE`'s URL (like `create_pr.sh`) and aborts if it can't. Refuses a PR that isn't OPEN. `gh pr checks` carries no commit SHA, so right after a push it can report the *previous* head's green checks or "no checks reported": the gate therefore refuses a PR head that lags the pushed branch, refuses a recent head with no checks unless `--wait-checks`, refuses any head that still has no checks when the repo has an active workflow that runs on pull requests (its YAML mentions `pull_request`; an unreadable YAML or workflow list also refuses), merging "as no CI" only when none does, and pins the merge to the verified commit (`gh pr merge --match-head-commit`). After pushing, use `--wait-checks`. On success prints the merge SHA and the undo command `rollback_merge.sh --revert --target <sha>`. After a completed merge the last line is `NEXT:` with the steps that apply: the CI gate and the sync of the base branch, the clean-up of the merged local branch or its worktree, and the text of `CGW_NEXT_AFTER_MERGE`. The script runs none of them. Both clean-up commands preview by default, and the removal of a worktree keeps its branch. No clean-up is named when the command would find nothing: after `--squash`/`--rebase`, while the main worktree has the branch checked out, or when the PR's base is not the configured `CGW_TARGET_BRANCH`. No sync is named when the base branch is checked out in a worktree without `scripts/git`. There is no line after a failed later step or a merge that is still pending (merge queue).
+Wraps `gh pr merge --merge`. Requires `gh` CLI authenticated. Passes an explicit `--repo` resolved from `CGW_REMOTE`'s URL (like `create_pr.sh`) and aborts if it can't. Refuses a PR that isn't OPEN. `gh pr checks` carries no commit SHA, so right after a push it can report the *previous* head's green checks or "no checks reported": the gate therefore refuses a PR head that lags the pushed branch, refuses a recent head with no checks unless `--wait-checks`, refuses any head that still has no checks when the repo has an active workflow that runs on pull requests (its YAML mentions `pull_request`; an unreadable YAML or workflow list also refuses), merging "as no CI" only when none does, and pins the merge to the verified commit (`gh pr merge --match-head-commit`). After pushing, use `--wait-checks`. On success prints the merge SHA and the undo command `rollback_merge.sh --revert --target <sha>`. After a completed merge the last line is `NEXT:` with the steps that apply: the CI gate and the sync of the base branch, the clean-up of the PR's own local branch (`branch_cleanup.sh --branch <head>`) or its worktree, and the text of `CGW_NEXT_AFTER_MERGE`. Each command works as printed from the directory of the call, also in a subfolder or in a linked worktree without `scripts/git`. The script runs none of them. Both clean-up commands preview by default, and the removal of a worktree keeps its branch. No clean-up is named when the command would find nothing: after `--squash`/`--rebase`, while the main worktree has the branch checked out, or when the PR's base is not the configured `CGW_TARGET_BRANCH`. No sync is named when the base branch is checked out in a worktree without `scripts/git`. There is no line after a failed later step or a merge that is still pending (merge queue).
 
 **`verify_ci.sh`** — Post-push CI gate: wait for the runs a push triggered and print one verdict
 

@@ -219,8 +219,9 @@ lock-file issues — see
 
 ## Token Efficiency
 
-- All successful commands: `>/dev/null 2>&1` (two exceptions: the Step 1 scan, whose
-  output feeds the suggestion rules; and `verify_ci.sh`, whose stdout `CI:` lines are
+- All successful commands: `>/dev/null 2>&1` (exceptions: the Step 1 scan, whose
+  output feeds the suggestion rules; `create_pr.sh` and `merge_pr.sh`, whose last lines give the
+  PR number, the head SHA and the `NEXT:` steps; and `verify_ci.sh`, whose stdout `CI:` lines are
   the verdict — keep stdout, `2>/dev/null` is fine since progress goes to stderr and the log)
 - Only show errors: remove suppression on retry
 - Keep the final summary to a few lines

@@ -347,7 +347,7 @@ The shared module responsible for asserting repository invariants (working tree 
   - `confirm-stash`: prompts to stash dirty changes before proceeding; aborts if declined.
 - `cgw_branch_is_protected <branch> [--policy <guarded|cleanup|push>]` — pure predicate querying whether `<branch>` is protected under a named policy:
   - `guarded` (default): `${CGW_SOURCE_BRANCH}`, `${CGW_TARGET_BRANCH}`, `${CGW_PROTECTED_BRANCHES}`. Used to guarantee that freeform-message branch globs never exempt policy-guarded branches.
-  - `cleanup`: `${CGW_SOURCE_BRANCH}`, `${CGW_TARGET_BRANCH}`, `main`, `master`, `${CGW_PROTECTED_BRANCHES}`. Used by branch cleanup to prevent accidental deletion of active, target, or root default branches.
+  - `cleanup`: `${CGW_SOURCE_BRANCH}`, `${CGW_TARGET_BRANCH}`, `main`, `master`, `development`, `develop`, `${CGW_PROTECTED_BRANCHES}`. Used by branch cleanup to prevent accidental deletion of active, target, or root default branches.
   - `push`: `${CGW_PROTECTED_BRANCHES}` only. Used by push wrappers to guard against force-pushing shared branches.
 
 **Callers**: `merge_with_validation.sh`, `rebase_safe.sh`, `rollback_merge.sh`, `sync_branches.sh`, `push_validated.sh`, `branch_cleanup.sh`.

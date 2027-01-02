@@ -285,6 +285,9 @@ every upstream hunk, keep local. Blob hashes and memory of which side is newer d
 # Execute: delete merged local branches:
 ./scripts/git/branch_cleanup.sh --execute
 
+# Execute: delete one branch only, if it is merged:
+./scripts/git/branch_cleanup.sh --branch feat/x --execute
+
 # Also prune stale remote-tracking refs:
 ./scripts/git/branch_cleanup.sh --execute --remote
 

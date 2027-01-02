@@ -1178,8 +1178,8 @@ cgw_confirm() {
 #     CGW_SOURCE_BRANCH, CGW_TARGET_BRANCH, and any entry of CGW_PROTECTED_BRANCHES.
 #     Used by freeform branch checks so globs never exempt policy branches.
 #   cleanup:
-#     CGW_SOURCE_BRANCH, CGW_TARGET_BRANCH, main, master, $(cgw_default_branch),
-#     and any entry of CGW_PROTECTED_BRANCHES.
+#     CGW_SOURCE_BRANCH, CGW_TARGET_BRANCH, main, master, development, develop,
+#     $(cgw_default_branch), and any entry of CGW_PROTECTED_BRANCHES.
 #     Used by branch_cleanup.sh to prevent deleting active or stable branches.
 #   push:
 #     Any entry of CGW_PROTECTED_BRANCHES.
@@ -1212,7 +1212,7 @@ cgw_branch_is_protected() {
       _protected_set=("${_pb_arr[@]+"${_pb_arr[@]}"}")
       ;;
     cleanup)
-      _protected_set=("${CGW_TARGET_BRANCH:-}" "${CGW_SOURCE_BRANCH:-}" main master)
+      _protected_set=("${CGW_TARGET_BRANCH:-}" "${CGW_SOURCE_BRANCH:-}" main master development develop)
       local def_branch
       def_branch=$(cgw_default_branch 2>/dev/null || echo "")
       [[ -n "${def_branch}" ]] && _protected_set+=("${def_branch}")
