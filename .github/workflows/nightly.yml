@@ -1,5 +1,7 @@
 name: Nightly Maintenance & Cross-Platform Regression
 
+# A schedule runs only from this file on the default branch. It tests main and development; a
+# manual run tests the branch it is started on.
 on:
   schedule:
     # Run on the 1st of each month at 03:00 UTC
@@ -16,16 +18,17 @@ concurrency:
 
 jobs:
   full-suite:
-    name: Test Suite (${{ matrix.os }}, ${{ matrix.args }})
-    runs-on: ${{ matrix.os }}
+    name: Test Suite (${{ matrix.ref }}, ${{ matrix.leg.os }}, ${{ matrix.leg.args }})
+    runs-on: ${{ matrix.leg.os }}
     # The Windows leg is the slow one: its fast batch alone took 20+ minutes on a PR runner.
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["main", "development"]' || format('["{0}"]', github.ref_name)) }}
         # Ubuntu runs only the slow list: core and fast already run on every push
         # (branch-protection.yml). Windows has no other coverage, so it runs everything.
-        include:
+        leg:
           - { os: ubuntu-latest, args: '--slow' }
           - { os: windows-latest, args: '--all' }
 
@@ -37,6 +40,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -51,22 +55,27 @@ jobs:
           git config --global user.email "nightly-ci@example.com"
           git config --global user.name "Nightly CI"
 
-      - name: Run test suite (${{ matrix.args }})
+      - name: Run test suite (${{ matrix.leg.args }})
         env:
-          RUN_ARGS: ${{ matrix.args }}
+          RUN_ARGS: ${{ matrix.leg.args }}
         run: |
           read -r -a args <<<"${RUN_ARGS}"
           CGW_TEST_JOBS=4 bash tests/run.sh "${args[@]}"
 
   doc-link-audit:
-    name: Full Documentation Link Audit
+    name: Full Documentation Link Audit (${{ matrix.ref }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["main", "development"]' || format('["{0}"]', github.ref_name)) }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           persist-credentials: false
 
       # The slash command links to ../skills/auto-git-workflow/..., which is correct in the installed
@@ -81,14 +90,19 @@ jobs:
             '**/*.md'
 
   tooling-drift:
-    name: Tooling & Documentation Drift Canary
+    name: Tooling & Documentation Drift Canary (${{ matrix.ref }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["main", "development"]' || format('["{0}"]', github.ref_name)) }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ matrix.ref }}
           persist-credentials: false
 
       # Deliberately the distro's unpinned ShellCheck: the PR gate pins a version via
